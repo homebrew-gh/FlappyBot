@@ -3233,7 +3233,7 @@ function buildJungleWildlife(rnd, paletteMats, treeTrunks) {
     const strideCyclesPerSec = Math.abs(walkSpd) / (0.64 * pumaScale);
     if (dir < 0) group.rotation.y = Math.PI;
     group.scale.setScalar(pumaScale);
-    group.position.set(p === 0 ? -8.2 : 9.2, FLOOR_Y - 0.04, p === 0 ? -2.45 : -3.75);
+    group.position.set(p === 0 ? -8.2 : 9.2, FLOOR_Y - 0.08, p === 0 ? -2.05 : -2.75);
     scene.add(group);
 
     jungleAnimals.push({
@@ -3964,7 +3964,7 @@ function updateMetalJungle(dt, t) {
       // Silky low-slung predator weight glide (no sharp Math.abs bounce!) + stabilized head lock
       const heave = -0.022 * Math.cos(rad * 2);
       const pitch = Math.sin(rad) * 0.032;
-      a.group.position.y = FLOOR_Y - 0.04 + heave;
+      a.group.position.y = FLOOR_Y - 0.08 + heave;
       a.bodyGroup.rotation.z = pitch;
       a.bodyGroup.rotation.x = Math.sin(rad) * 0.04;
       a.head.position.y = a.headBaseY - heave * 0.75;
@@ -4828,10 +4828,10 @@ function build() {
   const groundSideMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.92, metalness: 0.02 });
   const groundTopMat = new THREE.MeshStandardMaterial({ map: groundTopTex, roughness: 0.90, metalness: 0.02 });
   const floorDeck = new THREE.Mesh(
-    new THREE.BoxGeometry(70, 3.6, 6.2),
+    new THREE.BoxGeometry(70, 3.6, 7.6),
     [groundSideMat, groundSideMat, groundTopMat, groundSideMat, groundSideMat, groundSideMat],
   );
-  floorDeck.position.set(0, FLOOR_Y - 1.8, -0.2);
+  floorDeck.position.set(0, FLOOR_Y - 1.8, -0.9);
   floorDeck.receiveShadow = true;
   scene.add(floorDeck);
 
