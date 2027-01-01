@@ -148,7 +148,9 @@
   <p id="over-bird" class="dim"></p>
   <div class="over-actions">
     <button id="over-newgame" class="action-btn" type="button">NEW GAME (N)</button>
+    <button id="over-menu" class="secondary-btn" type="button">TITLE MENU</button>
   </div>
+  <p class="dim leave" style="font-size:12px;margin-top:8px;">Press <span class="key">Esc</span> or <span class="key">Q</span> to go back to Game Vibes</p>
 </div></div>
 
 <div id="help" class="screen"><div>
@@ -2192,6 +2194,12 @@ function buildBird() {
   }
   $('over-newgame')?.addEventListener('click', () => {
     if ((state === 'over' || state === 'won') && overLockTimer <= 0) startRound();
+  });
+  $('over-menu')?.addEventListener('click', () => {
+    if (state === 'over' || state === 'won') {
+      document.activeElement?.blur?.();
+      show('title');
+    }
   });
   $('track')?.addEventListener('click', () => {
     _unlockSound();
@@ -5533,7 +5541,7 @@ function frame() {
     show('help');
   } else if (state === 'died') {
     if (wasPressed('pause') && history.length > 1) history.back();
-  } else if ((state === 'title' || state === 'over' || state === 'won') && wasPressed('pause') && history.length > 1) {
+  } else if ((state === 'title' || state === 'over' || state === 'won') && (wasPressed('pause') || wasPressed('leave')) && history.length > 1) {
     history.back();                                      // back to Game Vibes, which opened the game
   } else if (state === 'title') {
     const kept = typeof screenInput === 'function' && [..._pressed].some(key => screenInput(key));
