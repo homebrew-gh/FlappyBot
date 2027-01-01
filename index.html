@@ -1034,7 +1034,7 @@ function initWeatherPresets() {
       skyMid: _light ? bg.clone().lerp(cyan, 0.14).lerp(green, 0.08) : bg.clone().lerp(green, 0.13),
       skyBot: _light ? bg.clone().lerp(yellow, 0.14).lerp(green, 0.10) : bg.clone().lerp(green, 0.06),
       fogColor: _light ? bg.clone().lerp(green, 0.10).lerp(cyan, 0.08) : bg.clone().lerp(green, 0.07),
-      fogNear: _light ? 26 : 21, fogFar: _light ? 64 : 50,
+      fogNear: _light ? 20.5 : 21, fogFar: _light ? 46 : 50,
       sunColor: _light ? new THREE.Color('#fff7e8') : new THREE.Color('#ffffff'),
       sunInt: _light ? 1.02 : 1.5,
       hemiInt: _light ? 0.62 : 0.90,
@@ -1051,7 +1051,7 @@ function initWeatherPresets() {
       skyMid: _light ? bg.clone().lerp(cyan, 0.22).lerp(darkAnchor, 0.26) : bg.clone().lerp(cyan, 0.22).lerp(darkAnchor, 0.25),
       skyBot: _light ? bg.clone().lerp(cyan, 0.14).lerp(darkAnchor, 0.20) : bg.clone().lerp(cyan, 0.10).lerp(darkAnchor, 0.25),
       fogColor: _light ? bg.clone().lerp(cyan, 0.16).lerp(darkAnchor, 0.24) : bg.clone().lerp(cyan, 0.16).lerp(darkAnchor, 0.28),
-      fogNear: _light ? 20 : 16, fogFar: _light ? 50 : 42,
+      fogNear: _light ? 19.5 : 16, fogFar: _light ? 40 : 42,
       sunColor: new THREE.Color('#ffffff').lerp(cyan, 0.32),
       sunInt: _light ? 0.84 : 1.12,
       hemiInt: _light ? 0.54 : 0.72,
@@ -1068,7 +1068,7 @@ function initWeatherPresets() {
       skyMid: _light ? bg.clone().lerp(orange, 0.36).lerp(yellow, 0.12) : bg.clone().lerp(orange, 0.36),
       skyBot: _light ? bg.clone().lerp(yellow, 0.32).lerp(orange, 0.28) : bg.clone().lerp(yellow, 0.26).lerp(orange, 0.32),
       fogColor: _light ? bg.clone().lerp(orange, 0.24).lerp(yellow, 0.10) : bg.clone().lerp(orange, 0.22),
-      fogNear: _light ? 24 : 19, fogFar: _light ? 58 : 47,
+      fogNear: _light ? 20.5 : 19, fogFar: _light ? 45 : 47,
       sunColor: new THREE.Color('#ffffff').lerp(orange, 0.44),
       sunInt: _light ? 1.05 : 1.55,
       hemiInt: _light ? 0.58 : 0.80,
@@ -1085,7 +1085,7 @@ function initWeatherPresets() {
       skyMid: _light ? bg.clone().lerp(blue, 0.24).lerp(darkAnchor, 0.44) : bg.clone().lerp(blue, 0.16).lerp(darkAnchor, 0.48),
       skyBot: _light ? bg.clone().lerp(mag, 0.18).lerp(darkAnchor, 0.34) : bg.clone().lerp(mag, 0.20).lerp(cyan, 0.22).lerp(darkAnchor, 0.34),
       fogColor: _light ? bg.clone().lerp(blue, 0.20).lerp(darkAnchor, 0.40) : bg.clone().lerp(blue, 0.12).lerp(darkAnchor, 0.45),
-      fogNear: _light ? 20 : 17, fogFar: _light ? 50 : 44,
+      fogNear: _light ? 19.5 : 17, fogFar: _light ? 42 : 44,
       sunColor: new THREE.Color('#ffffff').lerp(blue, 0.30),
       sunInt: _light ? 0.78 : 0.92,
       hemiInt: _light ? 0.46 : 0.54,
@@ -1607,7 +1607,7 @@ function createAllBirdRigs() {
   // ===========================================================================
   const buildFalconRig = () => {
     const g = new THREE.Group();
-    const armorMat = new THREE.MeshStandardMaterial({ color: _light ? mixColor(PALETTE.accent, PALETTE.foreground, 0.18) : PALETTE.accent, emissive: PALETTE.accent, emissiveIntensity: _light ? 0.0 : 0.18, metalness: 0.38, roughness: _light ? 0.34 : 0.28 });
+    const armorMat = new THREE.MeshStandardMaterial({ color: PALETTE.accent, emissive: PALETTE.accent, emissiveIntensity: _light ? 0.06 : 0.18, metalness: 0.36, roughness: _light ? 0.28 : 0.28 });
     const silverMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.foreground, '#ffffff', _light ? 0.52 : 0.32), metalness: 0.45, roughness: 0.28 });
     const featherLightMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.foreground, PALETTE.cyan, _light ? 0.34 : 0.34), emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.0 : 0.1, metalness: 0.42, roughness: _light ? 0.34 : 0.28 });
     const frameMat = new THREE.MeshStandardMaterial({ color: mixColor(_light ? PALETTE.foreground : PALETTE.background, PALETTE.muted, _light ? 0.28 : 0.38), metalness: 0.44, roughness: 0.38 });
@@ -3401,40 +3401,42 @@ function buildMetalJungle() {
 
   buildSkyAndWeather(rnd);
 
-  // Lush multi-tone green jungle palette (flatShading for sculpted leafy facets, never plastic eggs!)
+  // Lush multi-tone green jungle palette (flatShading for sculpted leafy facets; softened & muted in light mode so bird + pipes pop!)
+  const mistBg = new THREE.Color(PALETTE.background);
+  const dullLight = (col, amt) => (_light ? col.lerp(mistBg, amt) : col);
   const leafDark = new THREE.MeshStandardMaterial({
-    color: mixColor(PALETTE.green, _light ? PALETTE.foreground : PALETTE.background, _light ? 0.40 : 0.56),
-    roughness: 0.78,
-    metalness: 0.04,
+    color: dullLight(mixColor(PALETTE.green, _light ? PALETTE.foreground : PALETTE.background, _light ? 0.22 : 0.56), 0.38),
+    roughness: _light ? 0.88 : 0.78,
+    metalness: 0.03,
     flatShading: true,
   });
   const leafMid = new THREE.MeshStandardMaterial({
-    color: mixColor(PALETTE.green, _light ? PALETTE.foreground : PALETTE.background, _light ? 0.20 : 0.34),
-    roughness: 0.72,
-    metalness: 0.05,
+    color: dullLight(mixColor(PALETTE.green, _light ? PALETTE.foreground : PALETTE.background, _light ? 0.10 : 0.34), 0.40),
+    roughness: _light ? 0.86 : 0.72,
+    metalness: 0.04,
     flatShading: true,
   });
   const leafBright = new THREE.MeshStandardMaterial({
-    color: mixColor(PALETTE.green, PALETTE.yellow, 0.22).lerp(new THREE.Color(_light ? PALETTE.foreground : PALETTE.background), _light ? 0.08 : 0.20),
-    roughness: 0.66,
-    metalness: 0.05,
+    color: dullLight(mixColor(PALETTE.green, PALETTE.yellow, 0.22).lerp(new THREE.Color(_light ? PALETTE.foreground : PALETTE.background), _light ? 0.04 : 0.20), 0.42),
+    roughness: _light ? 0.84 : 0.66,
+    metalness: 0.04,
     flatShading: true,
   });
   const leafTeal = new THREE.MeshStandardMaterial({
-    color: mixColor(PALETTE.green, PALETTE.cyan, 0.42).lerp(new THREE.Color(_light ? PALETTE.foreground : PALETTE.background), _light ? 0.24 : 0.42),
-    roughness: 0.72,
-    metalness: 0.06,
+    color: dullLight(mixColor(PALETTE.green, PALETTE.cyan, 0.42).lerp(new THREE.Color(_light ? PALETTE.foreground : PALETTE.background), _light ? 0.14 : 0.42), 0.40),
+    roughness: _light ? 0.86 : 0.72,
+    metalness: 0.04,
     flatShading: true,
   });
   const vineMat = new THREE.MeshStandardMaterial({
-    color: mixColor(PALETTE.green, _light ? PALETTE.foreground : PALETTE.background, _light ? 0.32 : 0.46),
-    roughness: 0.78,
-    metalness: 0.04,
+    color: dullLight(mixColor(PALETTE.green, _light ? PALETTE.foreground : PALETTE.background, _light ? 0.18 : 0.46), 0.42),
+    roughness: _light ? 0.88 : 0.78,
+    metalness: 0.03,
   });
   const barkMat = new THREE.MeshStandardMaterial({
-    color: earthColor(0.25, _light ? 0.60 : 0.72),
-    roughness: 0.88,
-    metalness: 0.04,
+    color: dullLight(earthColor(0.25, _light ? 0.50 : 0.72), 0.44),
+    roughness: 0.90,
+    metalness: 0.03,
     flatShading: true,
   });
   const dirtClodMat = new THREE.MeshStandardMaterial({
