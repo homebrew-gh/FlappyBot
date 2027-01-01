@@ -201,8 +201,8 @@ function launchParam(name) {
 function themed(fallback) {
   const LIGHT_PALETTE = {
     mode: 'light',
-    background: '#eff1f5', foreground: '#4c4f69', accent: '#1e66f5', muted: '#9ca0b0',
-    red: '#d20f39', green: '#40a02b', yellow: '#df8e1d', blue: '#1e66f5', magenta: '#8839ef', cyan: '#179299', orange: '#fe640b',
+    background: '#dce5e8', foreground: '#2b3640', accent: '#2e6b9e', muted: '#6f7f8c',
+    red: '#c24652', green: '#4d8456', yellow: '#c79038', blue: '#3a6ea5', magenta: '#86569e', cyan: '#2f828a', orange: '#c86d42',
   };
   const DARK_PALETTE = {
     mode: 'dark',
@@ -638,13 +638,13 @@ function makePatchworkTextures(seed, tintHex, tintStrength = 0.14) {
   const tint = new THREE.Color(tintHex);
 
   const baseTone = _light
-    ? fg.clone().lerp(bg, 0.48)
+    ? fg.clone().lerp(bg, 0.30)
     : fg.clone().lerp(bg, 0.56);
   const seamTone = _light
-    ? muted.clone().lerp(fg, 0.25)
+    ? fg.clone().lerp(bg, 0.10)
     : bg.clone().lerp(muted, 0.35);
   const highlightTone = _light
-    ? bg.clone().lerp(fg, 0.12)
+    ? muted.clone().lerp(bg, 0.42)
     : fg.clone().lerp(new THREE.Color('#ffffff'), 0.2);
 
   cCtx.fillStyle = cssColor(baseTone);
@@ -1030,50 +1030,50 @@ function initWeatherPresets() {
     {
       name: 'JUNGLE CANOPY',
       sub: 'Back into the sunlit canopy · Full overdrive!',
-      skyTop: bg.clone().lerp(cyan, _light ? 0.16 : 0.16),
-      skyMid: bg.clone().lerp(green, _light ? 0.10 : 0.13),
-      skyBot: bg.clone().lerp(green, _light ? 0.04 : 0.06),
-      fogColor: bg.clone().lerp(green, _light ? 0.05 : 0.07),
-      fogNear: 21, fogFar: 50,
-      sunColor: new THREE.Color('#ffffff'),
-      sunInt: _light ? 1.2 : 1.5,
-      hemiInt: _light ? 0.72 : 0.90,
+      skyTop: _light ? bg.clone().lerp(blue, 0.32).lerp(cyan, 0.16) : bg.clone().lerp(cyan, 0.16),
+      skyMid: _light ? bg.clone().lerp(cyan, 0.14).lerp(green, 0.08) : bg.clone().lerp(green, 0.13),
+      skyBot: _light ? bg.clone().lerp(yellow, 0.14).lerp(green, 0.10) : bg.clone().lerp(green, 0.06),
+      fogColor: _light ? bg.clone().lerp(green, 0.10).lerp(cyan, 0.08) : bg.clone().lerp(green, 0.07),
+      fogNear: _light ? 26 : 21, fogFar: _light ? 64 : 50,
+      sunColor: _light ? new THREE.Color('#fff7e8') : new THREE.Color('#ffffff'),
+      sunInt: _light ? 1.02 : 1.5,
+      hemiInt: _light ? 0.62 : 0.90,
       rimColor: new THREE.Color(PALETTE.accent),
-      rimInt: _light ? 0.35 : 0.85,
-      sporeColor: _light ? mixColor(PALETTE.green, PALETTE.yellow, 0.35) : mixColor(PALETTE.yellow, PALETTE.green, 0.55),
+      rimInt: _light ? 0.26 : 0.85,
+      sporeColor: _light ? mixColor(PALETTE.yellow, PALETTE.green, 0.45) : mixColor(PALETTE.yellow, PALETTE.green, 0.55),
       rain: 0.0, stars: 0.0, lightning: false, emberRise: 0.0,
     },
     // 1: Neon Monsoon Rainstorm (10-19)
     {
       name: 'NEON MONSOON',
       sub: 'Storm gusts & lightning ahead',
-      skyTop: bg.clone().lerp(blue, _light ? 0.24 : 0.24).lerp(darkAnchor, _light ? 0.14 : 0.35),
-      skyMid: bg.clone().lerp(cyan, _light ? 0.20 : 0.22).lerp(darkAnchor, _light ? 0.08 : 0.25),
-      skyBot: bg.clone().lerp(cyan, _light ? 0.10 : 0.10).lerp(darkAnchor, _light ? 0.05 : 0.25),
-      fogColor: bg.clone().lerp(cyan, _light ? 0.14 : 0.16).lerp(darkAnchor, _light ? 0.08 : 0.28),
-      fogNear: 16, fogFar: 42,
-      sunColor: new THREE.Color('#ffffff').lerp(cyan, 0.35),
-      sunInt: _light ? 0.95 : 1.12,
-      hemiInt: _light ? 0.62 : 0.72,
+      skyTop: _light ? bg.clone().lerp(blue, 0.34).lerp(darkAnchor, 0.36) : bg.clone().lerp(blue, 0.24).lerp(darkAnchor, 0.35),
+      skyMid: _light ? bg.clone().lerp(cyan, 0.22).lerp(darkAnchor, 0.26) : bg.clone().lerp(cyan, 0.22).lerp(darkAnchor, 0.25),
+      skyBot: _light ? bg.clone().lerp(cyan, 0.14).lerp(darkAnchor, 0.20) : bg.clone().lerp(cyan, 0.10).lerp(darkAnchor, 0.25),
+      fogColor: _light ? bg.clone().lerp(cyan, 0.16).lerp(darkAnchor, 0.24) : bg.clone().lerp(cyan, 0.16).lerp(darkAnchor, 0.28),
+      fogNear: _light ? 20 : 16, fogFar: _light ? 50 : 42,
+      sunColor: new THREE.Color('#ffffff').lerp(cyan, 0.32),
+      sunInt: _light ? 0.84 : 1.12,
+      hemiInt: _light ? 0.54 : 0.72,
       rimColor: cyan.clone(),
-      rimInt: _light ? 0.45 : 1.15,
+      rimInt: _light ? 0.34 : 1.15,
       sporeColor: cyan.clone(),
-      rain: _light ? 0.48 : 0.62, stars: 0.0, lightning: true, emberRise: 0.0,
+      rain: _light ? 0.50 : 0.62, stars: 0.0, lightning: true, emberRise: 0.0,
     },
     // 2: Ember Dusk Sunset (20-29) — unlocks Clamping Hydraulic Cylinders!
     {
       name: 'EMBER DUSK',
       sub: 'Clamping jaws & rising heat thermals',
-      skyTop: bg.clone().lerp(mag, _light ? 0.24 : 0.28).lerp(darkAnchor, _light ? 0.06 : 0.22),
-      skyMid: bg.clone().lerp(orange, _light ? 0.34 : 0.36),
-      skyBot: bg.clone().lerp(yellow, _light ? 0.28 : 0.26).lerp(orange, 0.32),
-      fogColor: bg.clone().lerp(orange, _light ? 0.20 : 0.22),
-      fogNear: 19, fogFar: 47,
-      sunColor: new THREE.Color('#ffffff').lerp(orange, 0.48),
-      sunInt: _light ? 1.25 : 1.55,
-      hemiInt: _light ? 0.68 : 0.80,
+      skyTop: _light ? bg.clone().lerp(mag, 0.24).lerp(darkAnchor, 0.22) : bg.clone().lerp(mag, 0.28).lerp(darkAnchor, 0.22),
+      skyMid: _light ? bg.clone().lerp(orange, 0.36).lerp(yellow, 0.12) : bg.clone().lerp(orange, 0.36),
+      skyBot: _light ? bg.clone().lerp(yellow, 0.32).lerp(orange, 0.28) : bg.clone().lerp(yellow, 0.26).lerp(orange, 0.32),
+      fogColor: _light ? bg.clone().lerp(orange, 0.24).lerp(yellow, 0.10) : bg.clone().lerp(orange, 0.22),
+      fogNear: _light ? 24 : 19, fogFar: _light ? 58 : 47,
+      sunColor: new THREE.Color('#ffffff').lerp(orange, 0.44),
+      sunInt: _light ? 1.05 : 1.55,
+      hemiInt: _light ? 0.58 : 0.80,
       rimColor: orange.clone(),
-      rimInt: _light ? 0.48 : 1.10,
+      rimInt: _light ? 0.36 : 1.10,
       sporeColor: mixColor(PALETTE.orange, PALETTE.yellow, 0.5),
       rain: 0.0, stars: 0.25, lightning: false, emberRise: 1.45,
     },
@@ -1081,18 +1081,18 @@ function initWeatherPresets() {
     {
       name: 'CYBER MIDNIGHT',
       sub: 'Starlit sky & fast night slipstreams',
-      skyTop: bg.clone().lerp(darkAnchor, _light ? 0.28 : 0.68),
-      skyMid: bg.clone().lerp(blue, _light ? 0.20 : 0.16).lerp(darkAnchor, _light ? 0.18 : 0.48),
-      skyBot: bg.clone().lerp(mag, _light ? 0.16 : 0.20).lerp(cyan, 0.22).lerp(darkAnchor, _light ? 0.12 : 0.34),
-      fogColor: bg.clone().lerp(blue, _light ? 0.14 : 0.12).lerp(darkAnchor, _light ? 0.18 : 0.45),
-      fogNear: 17, fogFar: 44,
-      sunColor: new THREE.Color('#ffffff').lerp(blue, 0.32),
-      sunInt: _light ? 0.88 : 0.92,
-      hemiInt: _light ? 0.52 : 0.54,
+      skyTop: _light ? bg.clone().lerp(blue, 0.28).lerp(darkAnchor, 0.58) : bg.clone().lerp(darkAnchor, 0.68),
+      skyMid: _light ? bg.clone().lerp(blue, 0.24).lerp(darkAnchor, 0.44) : bg.clone().lerp(blue, 0.16).lerp(darkAnchor, 0.48),
+      skyBot: _light ? bg.clone().lerp(mag, 0.18).lerp(darkAnchor, 0.34) : bg.clone().lerp(mag, 0.20).lerp(cyan, 0.22).lerp(darkAnchor, 0.34),
+      fogColor: _light ? bg.clone().lerp(blue, 0.20).lerp(darkAnchor, 0.40) : bg.clone().lerp(blue, 0.12).lerp(darkAnchor, 0.45),
+      fogNear: _light ? 20 : 17, fogFar: _light ? 50 : 44,
+      sunColor: new THREE.Color('#ffffff').lerp(blue, 0.30),
+      sunInt: _light ? 0.78 : 0.92,
+      hemiInt: _light ? 0.46 : 0.54,
       rimColor: mag.clone(),
-      rimInt: _light ? 0.52 : 1.25,
+      rimInt: _light ? 0.40 : 1.25,
       sporeColor: mixColor(PALETTE.cyan, PALETTE.magenta, 0.45),
-      rain: 0.0, stars: _light ? 0.55 : 0.95, lightning: false, emberRise: 0.4,
+      rain: 0.0, stars: _light ? 0.65 : 0.95, lightning: false, emberRise: 0.4,
     },
   ];
 }
@@ -1607,11 +1607,11 @@ function createAllBirdRigs() {
   // ===========================================================================
   const buildFalconRig = () => {
     const g = new THREE.Group();
-    const armorMat = new THREE.MeshStandardMaterial({ color: PALETTE.accent, emissive: PALETTE.accent, emissiveIntensity: _light ? 0.05 : 0.18, metalness: 0.38, roughness: 0.28 });
-    const silverMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.foreground, '#ffffff', _light ? 0.12 : 0.32), metalness: 0.45, roughness: 0.26 });
-    const featherLightMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.foreground, PALETTE.cyan, _light ? 0.22 : 0.34), emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.02 : 0.1, metalness: 0.42, roughness: 0.28 });
-    const frameMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.background, PALETTE.muted, _light ? 0.65 : 0.38), metalness: 0.44, roughness: 0.38 });
-    const beakMat = new THREE.MeshStandardMaterial({ color: PALETTE.orange, emissive: PALETTE.orange, emissiveIntensity: _light ? 0.05 : 0.16, metalness: 0.32, roughness: 0.32 });
+    const armorMat = new THREE.MeshStandardMaterial({ color: _light ? mixColor(PALETTE.accent, PALETTE.foreground, 0.18) : PALETTE.accent, emissive: PALETTE.accent, emissiveIntensity: _light ? 0.0 : 0.18, metalness: 0.38, roughness: _light ? 0.34 : 0.28 });
+    const silverMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.foreground, '#ffffff', _light ? 0.52 : 0.32), metalness: 0.45, roughness: 0.28 });
+    const featherLightMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.foreground, PALETTE.cyan, _light ? 0.34 : 0.34), emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.0 : 0.1, metalness: 0.42, roughness: _light ? 0.34 : 0.28 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: mixColor(_light ? PALETTE.foreground : PALETTE.background, PALETTE.muted, _light ? 0.28 : 0.38), metalness: 0.44, roughness: 0.38 });
+    const beakMat = new THREE.MeshStandardMaterial({ color: _light ? mixColor(PALETTE.orange, PALETTE.yellow, 0.25) : PALETTE.orange, emissive: PALETTE.orange, emissiveIntensity: _light ? 0.0 : 0.16, metalness: 0.32, roughness: 0.34 });
     const visorMat = new THREE.MeshStandardMaterial({ color: PALETTE.yellow, emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.35 : 1.35, roughness: 0.12 });
     const eMat = new THREE.MeshStandardMaterial({ color: PALETTE.cyan, emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.3 : 1.35, roughness: 0.15 });
 
@@ -4729,12 +4729,16 @@ function sfxBiomeShift() {
 function build() {
   // Side-scrolling industrial lighting + dark-mode bloom
   sun.position.set(5, 11, 14);
-  rimLight = new THREE.DirectionalLight(PALETTE.accent, _light ? 0.35 : 0.85);
+  rimLight = new THREE.DirectionalLight(PALETTE.accent, _light ? 0.26 : 0.85);
   rimLight.position.set(-10, -4, -8);
   scene.add(rimLight);
-  const fill = new THREE.DirectionalLight('#ffffff', _light ? 0.38 : 0.55);
+  const fill = new THREE.DirectionalLight('#ffffff', _light ? 0.24 : 0.55);
   fill.position.set(-9, 3, 12);
   scene.add(fill);
+  if (_light) {
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.94;
+  }
 
   if (!_light) {
     composer = new THREE.EffectComposer(renderer);
@@ -4783,9 +4787,10 @@ function build() {
     clippingPlanes: pipeClipPlanes,
   });
 
-  const steelDark = mixColor(PALETTE.muted, PALETTE.background, _light ? 0.22 : 0.32);
+  const darkAnchor = _light ? PALETTE.foreground : PALETTE.background;
+  const steelDark = mixColor(PALETTE.muted, darkAnchor, _light ? 0.48 : 0.32);
   collarMat = new THREE.MeshStandardMaterial({ color: steelDark, metalness: 0.38, roughness: 0.38, clippingPlanes: pipeClipPlanes });
-  darkMetalMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.background, PALETTE.muted, 0.22), metalness: 0.3, roughness: 0.55, clippingPlanes: pipeClipPlanes });
+  darkMetalMat = new THREE.MeshStandardMaterial({ color: mixColor(darkAnchor, PALETTE.muted, _light ? 0.14 : 0.22), metalness: 0.3, roughness: 0.55, clippingPlanes: pipeClipPlanes });
   chromeMat = new THREE.MeshStandardMaterial({
     color: mixColor(PALETTE.foreground, '#ffffff', _light ? 0.25 : 0.35),
     metalness: 0.5,
