@@ -82,10 +82,8 @@
   @keyframes diedPop { from { transform: scale(1.22); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   #help table { margin: 12px auto; border-spacing: 20px 6px; font-size: 18px; text-align: left; }
 </style>
-<!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
-     three.min.js beside the games, since a page opened from a file can load a
-     script next to it but not a module. -->
-<script src="../three.min.js"></script>
+<!-- three.js 0.180 and its bloom passes, loaded cleanly from ../three.min.js in
+     Omarchy Game Vibes or ./three.min.js when played standalone / on GitHub Pages. -->
 </head>
 <body>
 <div id="hud"><span id="score">0</span><span id="hud-center"><span id="hud-top-row"><span id="biome" class="dim">JUNGLE CANOPY</span><span id="wind" class="wind-off"></span></span><span id="track" class="dim">♪ KNIGHT TURBO</span></span><span class="dim">BEST <span id="best">—</span></span></div>
@@ -169,6 +167,20 @@
 </div></div>
 
 <script type="module">
+
+// Load three.js 0.180 + bloom passes cleanly with zero 404s in both Omarchy Game Vibes
+// (../three.min.js) and standalone / GitHub Pages browsers (./three.min.js).
+const _inVibes = location.pathname.includes('/vibes/') || location.hostname === '127.0.0.1';
+for (const src of (_inVibes ? ['../three.min.js', './three.min.js'] : ['./three.min.js', '../three.min.js'])) {
+  if (window.THREE) break;
+  await new Promise(resolve => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = resolve;
+    document.head.appendChild(s);
+  });
+}
 
 // =============================================================================
 // SETTINGS — change these.

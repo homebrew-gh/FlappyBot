@@ -4,6 +4,14 @@ A robotic Flappy Bird arcade game built for **Omarchy Game Vibes** — featuring
 
 ![FlappyBot Title Screen](screenshots/title.png)
 
+## Play Online (Any Computer / Browser)
+
+Play instantly in your browser — no install needed:
+
+**https://homebrew-gh.github.io/FlappyBot/**
+
+Or clone/download this repo and open `index.html` in any modern browser (Chrome, Firefox, Safari, Edge) — `three.min.js` is bundled right beside it for offline standalone play.
+
 ## Install in Omarchy Game Vibes
 
 ```bash
