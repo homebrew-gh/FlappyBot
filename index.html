@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>FlappyBot</title>
 <meta name="description" content="Flap a robot bird through patchwork metal cylinders">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
-  canvas { display: block; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  canvas { display: block; touch-action: none; }
   #hud { position: fixed; inset: 16px 20px auto 20px; display: flex; justify-content: space-between; align-items: center; font-size: 20px; pointer-events: none; }
   #hud > span { padding: 4px 12px; border-radius: 8px; background: color-mix(in srgb, var(--background) 78%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); transition: transform 0.16s ease-out, border-color 0.2s ease-out, color 0.2s ease-out; }
   #score.pop, #biome.pop { transform: scale(1.18); border-color: var(--accent); color: var(--accent); }
@@ -28,17 +28,17 @@
   #stage-sub { display: block; font-size: 11px; letter-spacing: 1px; color: color-mix(in srgb, var(--foreground) 65%, var(--background)); }
   .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; background: color-mix(in srgb, var(--background) 45%, transparent); }
   .screen.show { display: grid; }
-  .screen > div { padding: 20px 34px; border-radius: 14px; background: color-mix(in srgb, var(--background) 90%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); }
-  .screen button, .screen [data-click] { pointer-events: auto; }
+  .screen > div { padding: 20px 34px; border-radius: 14px; background: color-mix(in srgb, var(--background) 90%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; box-sizing: border-box; touch-action: pan-y; }
+  .screen button, .screen [data-click] { pointer-events: auto; touch-action: manipulation; }
   .screen h1 { margin: 0 0 8px; font-size: 48px; letter-spacing: 4px; color: var(--accent); }
   .screen p { margin: 6px 0; font-size: 15px; }
   .key { color: var(--accent); }
   .dim { color: color-mix(in srgb, var(--foreground) 55%, var(--background)); }
   .bird-picker { pointer-events: auto; margin: 10px auto 10px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--foreground) 5%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); max-width: 450px; }
   .bird-stage-wrap { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 8px; }
-  .bird-stage { position: relative; width: 320px; height: 164px; border-radius: 10px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); background: radial-gradient(ellipse at 50% 62%, color-mix(in srgb, var(--accent) 18%, transparent), color-mix(in srgb, var(--background) 70%, transparent) 72%); cursor: grab; user-select: none; }
+  .bird-stage { position: relative; width: min(320px, calc(100vw - 138px)); aspect-ratio: 320 / 164; height: auto; border-radius: 10px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); background: radial-gradient(ellipse at 50% 62%, color-mix(in srgb, var(--accent) 18%, transparent), color-mix(in srgb, var(--background) 70%, transparent) 72%); cursor: grab; user-select: none; touch-action: none; }
   .bird-stage.dragging { cursor: grabbing; }
-  #bird-preview { display: block; width: 320px; height: 164px; }
+  #bird-preview { display: block; width: 100%; height: 100%; }
   .bird-stage-hint { position: absolute; right: 8px; bottom: 5px; font-size: 9px; letter-spacing: 1.2px; opacity: 0.48; pointer-events: none; }
   .bird-arrow { cursor: pointer; font: inherit; font-size: 18px; padding: 8px 11px; border-radius: 8px; color: var(--foreground); background: color-mix(in srgb, var(--background) 75%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 22%, transparent); transition: border-color 0.15s, color 0.15s, transform 0.1s; }
   .bird-arrow:hover { border-color: var(--accent); color: var(--accent); }
@@ -51,7 +51,7 @@
   .bird-tab:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); color: var(--foreground); }
   .bird-tab.active { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
   #over-bird { font-size: 12px; letter-spacing: 1px; margin: 8px 0 6px; }
-  #over > div { pointer-events: auto; min-width: 390px; max-width: 470px; }
+  #over > div { pointer-events: auto; width: min(460px, calc(100vw - 24px)); min-width: 0; }
   .lb-box { margin: 10px auto 8px; padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--foreground) 5%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); }
   .lb-title { font-size: 11px; letter-spacing: 2.2px; margin: 0 0 6px; color: color-mix(in srgb, var(--foreground) 62%, var(--background)); }
   .lb-list { list-style: none; margin: 0; padding: 0; font-size: 13px; }
@@ -64,7 +64,7 @@
   .lb-empty { font-size: 12px; opacity: 0.58; padding: 4px 0; }
   #lb-form { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 10px auto 4px; }
   #lb-form.hidden { display: none; }
-  #lb-name { font: inherit; font-size: 14px; letter-spacing: 1.2px; padding: 6px 10px; width: 175px; border-radius: 7px; color: var(--foreground); background: color-mix(in srgb, var(--background) 85%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); outline: none; text-transform: uppercase; }
+  #lb-name { font: inherit; font-size: 14px; letter-spacing: 1.2px; padding: 6px 10px; width: 175px; border-radius: 7px; color: var(--foreground); background: color-mix(in srgb, var(--background) 85%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); outline: none; text-transform: uppercase; user-select: text; -webkit-user-select: text; touch-action: manipulation; }
   #lb-name:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent); }
   .action-btn { cursor: pointer; font: inherit; font-size: 13px; font-weight: 700; letter-spacing: 1.6px; padding: 7px 16px; border-radius: 8px; color: var(--background); background: var(--accent); border: 1px solid var(--accent); transition: transform 0.1s, opacity 0.15s; }
   .action-btn:hover { opacity: 0.9; }
@@ -81,6 +81,27 @@
   #died p { margin: 0; font-size: 15px; opacity: 0.86; }
   @keyframes diedPop { from { transform: scale(1.22); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   #help table { margin: 12px auto; border-spacing: 20px 6px; font-size: 18px; text-align: left; }
+  @media (max-width: 600px), (max-height: 620px) {
+    #hud { inset: 10px 10px auto 10px; font-size: 15px; gap: 6px; }
+    #hud > span { padding: 3px 8px; }
+    #biome { font-size: 10px; letter-spacing: 1.2px; }
+    #track { font-size: 9px; letter-spacing: 1px; }
+    #stage-callout { top: 68px; padding: 8px 16px; }
+    #stage-name { font-size: 18px; letter-spacing: 2px; }
+    .screen > div { padding: 14px 16px; }
+    .screen h1 { font-size: 32px; letter-spacing: 3px; }
+    .screen p { font-size: 13px; }
+    .bird-picker { padding: 10px; margin: 8px auto; }
+    .bird-stage-wrap { gap: 6px; }
+    .bird-arrow { padding: 6px 9px; font-size: 15px; }
+    .bird-tabs { flex-wrap: wrap; gap: 4px; }
+    .bird-tab { font-size: 10px; padding: 4px 8px; }
+    #died > div { padding: 16px 28px; }
+    #died h1 { font-size: 46px; letter-spacing: 6px; }
+    .over-actions { flex-wrap: wrap; gap: 8px; }
+    .action-btn, .secondary-btn { padding: 9px 16px; }
+    #lb-name { width: 140px; }
+  }
 </style>
 <!-- three.js 0.180 and its bloom passes, loaded cleanly from ../three.min.js in
      Omarchy Game Vibes or ./three.min.js when played standalone / on GitHub Pages. -->
@@ -115,13 +136,14 @@
     <button id="title-start" class="action-btn" type="button">START GAME</button>
     <button id="theme-toggle" class="secondary-btn" type="button" aria-label="Toggle light or dark mode">LIGHT MODE</button>
   </div>
-  <p>Press <span class="key">Space</span> / <span class="key">Enter</span> to start · Hold <span class="key">Space</span> to glide · <span class="key">←/→</span> bird</p>
+  <p><span class="key">Tap</span> or <span class="key">Space</span> to flap · <span class="key">Hold</span> to glide · <span class="key">←/→</span> bird</p>
   <p class="dim">? for all controls</p>
 </div></div>
 
 <div id="paused" class="screen"><div>
   <h1>PAUSED</h1>
-  <p>Press <span class="key">Esc</span> to resume</p>
+  <div class="over-actions" style="margin:10px 0;"><button id="pause-resume" class="action-btn" type="button">RESUME</button></div>
+  <p class="dim">Press <span class="key">Esc</span> to resume</p>
   <p class="leave">Press <span class="key">Q</span> to go back to Game Vibes</p>
 </div></div>
 
@@ -361,9 +383,19 @@ addEventListener('blur', () => _held.clear());
 // The mouse, for games that want it. pointer.x/y run -1..1 across the window; wasClicked(button) works
 // like wasPressed (0 left, 1 middle, 2 right); pick(objects) is the nearest hit under the pointer, or null.
 const pointer = new THREE.Vector2(), _clicks = new Set(), _stepClicks = new Set(), _raycaster = new THREE.Raycaster();
+let _pointerHeld = false;
 const wasClicked = (button = 0) => (_inStep ? _stepClicks : _clicks).has(button);
 renderer.domElement.addEventListener('pointermove', event => pointer.set(event.clientX / innerWidth * 2 - 1, -(event.clientY / innerHeight) * 2 + 1));
-renderer.domElement.addEventListener('pointerdown', event => { _clicks.add(event.button); _stepClicks.add(event.button); _unlockSound(); });
+renderer.domElement.addEventListener('pointerdown', event => {
+  const btn = event.pointerType === 'touch' ? 0 : event.button;
+  _clicks.add(btn);
+  _stepClicks.add(btn);
+  if (btn === 0) _pointerHeld = true;
+  _unlockSound();
+});
+addEventListener('pointerup', () => { _pointerHeld = false; });
+addEventListener('pointercancel', () => { _pointerHeld = false; });
+addEventListener('blur', () => { _pointerHeld = false; });
 renderer.domElement.addEventListener('contextmenu', event => event.preventDefault());
 document.addEventListener('mousedown', event => { if (event.target.closest('button')) event.preventDefault(); });  // a clicked button must not keep focus for Space
 function pick(objects) {
@@ -2534,6 +2566,7 @@ function buildBird() {
     btn.addEventListener('click', () => selectBird(Number(btn.dataset.bird), true));
   }
   $('title-start')?.addEventListener('click', () => { if (state === 'title') startRound(); });
+  $('pause-resume')?.addEventListener('click', () => { if (state === 'paused') show('playing'); });
   const themeBtn = $('theme-toggle');
   if (themeBtn) {
     themeBtn.textContent = _light ? 'DARK MODE' : 'LIGHT MODE';
@@ -5314,10 +5347,10 @@ function build() {
   const groundSideMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.92, metalness: 0.02 });
   const groundTopMat = new THREE.MeshStandardMaterial({ map: groundTopTex, roughness: 0.90, metalness: 0.02 });
   const floorDeck = new THREE.Mesh(
-    new THREE.BoxGeometry(70, 3.6, 7.6),
+    new THREE.BoxGeometry(70, 12.0, 7.6),
     [groundSideMat, groundSideMat, groundTopMat, groundSideMat, groundSideMat, groundSideMat],
   );
-  floorDeck.position.set(0, FLOOR_Y - 1.8, -0.9);
+  floorDeck.position.set(0, FLOOR_Y - 6.0, -0.9);
   floorDeck.receiveShadow = true;
   scene.add(floorDeck);
 
@@ -5350,10 +5383,19 @@ function resized() {
   const vFov = THREE.MathUtils.degToRad(camera.fov);
   const halfTan = Math.tan(vFov / 2);
   const distV = 7.7 / halfTan;
-  const distH = 11.8 / (halfTan * camera.aspect);
-  const dist = Math.max(distV, distH);
-  camera.position.set(1.0, 0.2, dist);
-  camera.lookAt(1.0, 0, 0);
+  if (camera.aspect < 1.0) {
+    // Portrait phone framing: center slightly toward BIRD_X (-4.2) so the bird sits comfortably
+    // ~25% from the left edge with full sightlines to incoming pipes!
+    const distP = 7.4 / (halfTan * Math.max(0.42, camera.aspect));
+    const dist = Math.min(Math.max(distV * 1.28, distP), distV * 1.85);
+    camera.position.set(-1.1, 0.2, dist);
+    camera.lookAt(-1.1, 0, 0);
+  } else {
+    const distH = 11.8 / (halfTan * camera.aspect);
+    const dist = Math.max(distV, distH);
+    camera.position.set(1.0, 0.2, dist);
+    camera.lookAt(1.0, 0, 0);
+  }
   if (composer) composer.setSize(innerWidth, innerHeight);
 }
 
@@ -5655,8 +5697,9 @@ function update(dt) {
     flap();
   }
 
-  // Hold Space while descending (or surfing a thermal updraft!) to flare wings into a soaring glide!
-  if (isHeld('action')) {
+  // Hold Space or touch-and-hold while descending (or surfing a thermal updraft!) to flare wings into a soaring glide!
+  const holdingAction = isHeld('action') || _pointerHeld;
+  if (holdingAction) {
     actionHoldTime += dt;
   } else {
     actionHoldTime = 0;
@@ -5665,7 +5708,7 @@ function update(dt) {
     ? wind.gravDelta * activeBirdSpec.updraftBonus
     : wind.gravDelta * windEffect;
   const inUpdraft = effWindGrav > 0.6;
-  isGliding = isHeld('action') && actionHoldTime >= 0.14 && (birdVy < 0 || (inUpdraft && birdVy < 0.85));
+  isGliding = holdingAction && actionHoldTime >= 0.14 && (birdVy < 0 || (inUpdraft && birdVy < 0.85));
 
   if (isGliding) {
     // Solar Owl soars extra-slowly & rides thermals higher; Raven cuts steadily through storm gusts!
