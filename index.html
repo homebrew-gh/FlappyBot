@@ -558,6 +558,11 @@ let skyMat = null;
 let rainLines = null;
 let rainDrops = [];
 let starPoints = null;
+let lightningBoltCore = null;
+let lightningBoltGlow = null;
+let windVortices = [];
+let birdTrails = [];
+let crashDebris = [];
 let weatherPresets = [];
 let curWeatherIdx = 0;
 let biomePopTimer = 0;
@@ -1206,6 +1211,107 @@ function buildSkyAndWeather(rnd) {
   }));
   windLines.visible = false;
   scene.add(windLines);
+
+  // Forked 3D Neon Monsoon lightning bolt (bright white core + glowing cyan outer halo, zero GC!)
+  const boltMaxSegs = 28;
+  const boltPos = new Float32Array(boltMaxSegs * 6);
+  const boltCoreGeo = new THREE.BufferGeometry();
+  boltCoreGeo.setAttribute('position', new THREE.BufferAttribute(boltPos, 3));
+  lightningBoltCore = new THREE.LineSegments(boltCoreGeo, new THREE.LineBasicMaterial({
+    color: '#ffffff',
+    transparent: true,
+    opacity: 0.0,
+    fog: false,
+    depthWrite: false,
+  }));
+  lightningBoltCore.visible = false;
+  scene.add(lightningBoltCore);
+
+  const boltGlowGeo = new THREE.BufferGeometry();
+  boltGlowGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(boltMaxSegs * 6), 3));
+  lightningBoltGlow = new THREE.LineSegments(boltGlowGeo, new THREE.LineBasicMaterial({
+    color: PALETTE.cyan,
+    transparent: true,
+    opacity: 0.0,
+    fog: false,
+    depthWrite: false,
+  }));
+  lightningBoltGlow.visible = false;
+  scene.add(lightningBoltGlow);
+
+  // Swirling translucent wind-gust vortex ribbons (2 drifting spirals visible during active gusts!)
+  windVortices = [];
+  for (let v = 0; v < 2; v++) {
+    const vGroup = new THREE.Group();
+    const mats = [];
+    for (let ring = 0; ring < 3; ring++) {
+      const r = 0.65 + ring * 0.42;
+      const pts = [];
+      for (let k = 0; k <= 20; k++) {
+        const a = (k / 20) * Math.PI * 1.55 + ring * 1.1;
+        pts.push(new THREE.Vector3(
+          Math.cos(a) * r,
+          (ring - 1) * 0.52 + Math.sin(a * 2) * 0.14,
+          Math.sin(a) * r * 0.45,
+        ));
+      }
+      const tubeGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.032 - ring * 0.005, 5, false);
+      const vMat = new THREE.MeshBasicMaterial({
+        color: _light ? mixColor(PALETTE.cyan, PALETTE.foreground, 0.18) : mixColor(PALETTE.cyan, '#ffffff', 0.42),
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+      });
+      mats.push(vMat);
+      vGroup.add(new THREE.Mesh(tubeGeo, vMat));
+    }
+    vGroup.visible = false;
+    vGroup.position.set(v === 0 ? 10 : -4, FLOOR_Y + 3.2 + v * 3.0, -1.6 - v * 1.8);
+    scene.add(vGroup);
+    windVortices.push({ group: vGroup, mats, x: vGroup.position.x, y: vGroup.position.y, spin: 0, phase: v * 2.4 });
+  }
+}
+
+function regenerateLightningBolt() {
+  if (!lightningBoltCore || !lightningBoltGlow) return;
+  const startX = -10 + Math.random() * 22;
+  const startY = CEIL_Y + 6.5;
+  const z = -19.5;
+  const coreArr = lightningBoltCore.geometry.attributes.position.array;
+  const glowArr = lightningBoltGlow.geometry.attributes.position.array;
+  coreArr.fill(0);
+  glowArr.fill(0);
+  let seg = 0;
+  const pushSeg = (x0, y0, x1, y1, dz = 0) => {
+    if (seg >= 28) return;
+    const idx = seg * 6;
+    coreArr[idx] = x0; coreArr[idx + 1] = y0; coreArr[idx + 2] = z + dz;
+    coreArr[idx + 3] = x1; coreArr[idx + 4] = y1; coreArr[idx + 5] = z + dz;
+    glowArr[idx] = x0 + 0.11; glowArr[idx + 1] = y0; glowArr[idx + 2] = z - 0.12 + dz;
+    glowArr[idx + 3] = x1 + 0.11; glowArr[idx + 4] = y1; glowArr[idx + 5] = z - 0.12 + dz;
+    seg++;
+  };
+  let cx = startX, cy = startY;
+  const steps = 11;
+  for (let i = 0; i < steps; i++) {
+    const nx = cx + (Math.random() - 0.5) * 2.4;
+    const ny = cy - (1.25 + Math.random() * 0.85);
+    pushSeg(cx, cy, nx, ny, 0);
+    // Forked side branches at mid-sky heights
+    if (i >= 2 && i <= 7 && Math.random() < 0.52) {
+      let bx = nx, by = ny;
+      const bDir = Math.random() < 0.5 ? -1 : 1;
+      for (let b = 0; b < 3; b++) {
+        const bnx = bx + bDir * (0.7 + Math.random() * 1.1);
+        const bny = by - (0.7 + Math.random() * 0.8);
+        pushSeg(bx, by, bnx, bny, -0.05);
+        bx = bnx; by = bny;
+      }
+    }
+    cx = nx; cy = ny;
+  }
+  lightningBoltCore.geometry.attributes.position.needsUpdate = true;
+  lightningBoltGlow.geometry.attributes.position.needsUpdate = true;
 }
 
 function pickNextWindType() {
@@ -1362,13 +1468,14 @@ function updateWeather(dt, t) {
   if (rimLight) rimLight.color.lerp(target.rimColor, blend);
   if (jungleSpores) jungleSpores.points.material.color.lerp(target.sporeColor, blend);
 
-  // Distant monsoon lightning flashes + muffled thunder rumble
+  // Distant monsoon lightning flashes + jagged 3D forked lightning bolts + thunder rumble
   if (target.lightning && state !== 'paused') {
     lightningTimer -= dt;
     if (lightningTimer <= 0) {
-      lightningFlash = 0.85;
-      lightningTimer = 4.2 + Math.random() * 4.5;
-      pendingThunder = 0.32;
+      lightningFlash = 0.92;
+      lightningTimer = 3.6 + Math.random() * 4.0;
+      pendingThunder = 0.28;
+      regenerateLightningBolt();
     }
   }
   if (pendingThunder >= 0 && state !== 'paused') {
@@ -1378,9 +1485,16 @@ function updateWeather(dt, t) {
       sfxThunder();
     }
   }
-  lightningFlash = Math.max(0, lightningFlash - dt * 2.8);
+  lightningFlash = Math.max(0, lightningFlash - dt * 2.6);
   const flashFlicker = lightningFlash > 0 ? lightningFlash * (0.65 + 0.35 * Math.sin(t * 52)) : 0;
   skyMat.uniforms.uFlash.value = flashFlicker;
+  if (lightningBoltCore && lightningBoltGlow) {
+    const boltOp = flashFlicker > 0.06 ? Math.min(1.0, flashFlicker * 1.45) : 0;
+    lightningBoltCore.visible = boltOp > 0.02;
+    lightningBoltGlow.visible = boltOp > 0.02;
+    lightningBoltCore.material.opacity = boltOp;
+    lightningBoltGlow.material.opacity = boltOp * 0.72;
+  }
 
   // Subtle beat-synced rim-light groove on top of weather & lightning
   sun.intensity = THREE.MathUtils.damp(sun.intensity, target.sunInt, 2.5, dt) + flashFlicker * 1.4;
@@ -1456,6 +1570,30 @@ function updateWeather(dt, t) {
     }
   }
 
+  // Animated swirling wind-gust vortex ribbons drifting across the jungle
+  if (windVortices.length) {
+    const vOp = (state === 'playing' || state === 'over') ? wind.visStr * (_light ? 0.32 : 0.44) : 0;
+    const mag = Math.hypot(wind.visX, wind.visY);
+    const dirX = mag > 0.05 ? wind.visX / mag : -1.0;
+    const dirY = mag > 0.05 ? wind.visY / mag : 0.0;
+    for (const v of windVortices) {
+      v.group.visible = vOp > 0.02;
+      for (const m of v.mats) m.opacity = vOp;
+      if (v.group.visible && state !== 'paused') {
+        v.x += (dirX * 6.8 - jungleScrollVel * 0.32) * dt;
+        v.y += (dirY * 3.4 + Math.sin(t * 2.6 + v.phase) * 0.9) * dt;
+        if (v.x < -16) v.x += 32;
+        if (v.x > 16) v.x -= 32;
+        if (v.y > CEIL_Y - 0.5) v.y = FLOOR_Y + 1.5;
+        if (v.y < FLOOR_Y + 1.2) v.y = CEIL_Y - 1.2;
+        v.spin += dt * (4.5 + wind.visStr * 4.5);
+        v.group.position.set(v.x, v.y, v.group.position.z);
+        v.group.rotation.y = v.spin;
+        v.group.rotation.z = dirX * 0.22;
+      }
+    }
+  }
+
   // Rise embers upward slightly during Ember Dusk
   if (jungleSpores && target.emberRise > 0 && state !== 'paused') {
     for (let i = 0; i < jungleSpores.count; i++) {
@@ -1488,97 +1626,175 @@ function makeFeatherGeo(length, width, thickness = 0.028) {
 }
 
 function createAllBirdRigs() {
-  // Shared wing geometries reused across custom rigs
-  const secFeatherGeo = makeFeatherGeo(0.54, 0.24, 0.026);
-  const priFeatherGeo = makeFeatherGeo(0.82, 0.21, 0.026);
-  const owlFeatherGeo = makeFeatherGeo(0.84, 0.30, 0.026);
-  const humFeatherGeo = makeFeatherGeo(0.76, 0.14, 0.022);
-  const edgeGlowGeo = new THREE.BoxGeometry(0.024, 0.52, 0.032);
+  // Shared sleek sculpted feather & hardware geometries reused across all 4 next-gen mech-birds
+  const secFeatherGeo = makeFeatherGeo(0.56, 0.23, 0.024);
+  const priFeatherGeo = makeFeatherGeo(0.86, 0.20, 0.024);
+  const owlFeatherGeo = makeFeatherGeo(0.88, 0.26, 0.024);
+  const humFeatherGeo = makeFeatherGeo(0.82, 0.16, 0.018);
+  const edgeGlowGeo = new THREE.BoxGeometry(0.022, 0.56, 0.028);
   const whooshGeo = new THREE.RingGeometry(0.52, 1.18, 16, 1, -0.55, 1.25);
-  const coreRingGeo = new THREE.TorusGeometry(0.105, 0.022, 8, 18);
+  const coreRingGeo = new THREE.TorusGeometry(0.105, 0.021, 8, 20);
+
+  // Reusable sculpted articulated raptor leg + curved talons (tucked sleekly in flight, poised in hangar!)
+  const addArticulatedLegs = (parent, legMat, talonMat, opts = {}) => {
+    const { y = -0.20, x = -0.10, z = 0.105, scale = 1.0 } = opts;
+    for (const side of [-1, 1]) {
+      const legG = new THREE.Group();
+      legG.position.set(x, y, side * z);
+      legG.scale.setScalar(scale);
+
+      const hip = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.05, 8), legMat);
+      hip.rotation.x = Math.PI / 2;
+      legG.add(hip);
+
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.024, 0.18, 6), legMat);
+      thigh.position.set(-0.04, -0.07, 0);
+      thigh.rotation.z = -0.42;
+      legG.add(thigh);
+
+      const knee = new THREE.Mesh(new THREE.SphereGeometry(0.028, 7, 6), talonMat);
+      knee.position.set(-0.09, -0.14, 0);
+      legG.add(knee);
+
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.016, 0.16, 6), talonMat);
+      shin.position.set(-0.05, -0.21, 0);
+      shin.rotation.z = 0.45;
+      legG.add(shin);
+
+      // Three sculpted forward gripping talons + rear spur claw
+      for (const tc of [
+        { ox: 0.03, oz: 0.0, ry: 0.0, len: 0.11 },
+        { ox: 0.02, oz: 0.035, ry: 0.35, len: 0.095 },
+        { ox: 0.02, oz: -0.035, ry: -0.35, len: 0.095 },
+      ]) {
+        const toe = new THREE.Mesh(new THREE.ConeGeometry(0.015, tc.len, 5), talonMat);
+        toe.position.set(tc.ox, -0.28, tc.oz);
+        toe.rotation.z = -Math.PI * 0.62;
+        toe.rotation.y = tc.ry;
+        legG.add(toe);
+      }
+      const spur = new THREE.Mesh(new THREE.ConeGeometry(0.013, 0.075, 5), talonMat);
+      spur.position.set(-0.04, -0.27, 0);
+      spur.rotation.z = Math.PI * 0.62;
+      legG.add(spur);
+
+      legG.rotation.z = -0.22; // sleek aerodynamic flight tuck
+      parent.add(legG);
+    }
+  };
 
   // Reusable two-joint articulated cyber-wing factory tailored per mech-bird species
   const makeRigWings = (parent, mats, opts = {}) => {
     const {
-      pinionCount = 5,
+      pinionCount = 6,
       featherGeo = priFeatherGeo,
       secGeo = secFeatherGeo,
       spanScale = 1.0,
       chordScale = 1.0,
-      shoulderPos = [0.08, 0.14, 0.20],
+      shoulderPos = [0.08, 0.14, 0.19],
       whooshColor = PALETTE.cyan,
+      knuckleRow = false,
+      translucentFeathers = false,
     } = opts;
     const rigWings = [];
     for (const side of [1, -1]) {
       const shoulder = new THREE.Group();
       shoulder.position.set(shoulderPos[0], shoulderPos[1], side * shoulderPos[2]);
 
-      const servo = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.12, 14), mats.frame);
+      // Sculpted circular mechanical shoulder servo + glowing accent ring
+      const servo = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.10, 14), mats.frame);
       servo.rotation.x = Math.PI / 2;
       shoulder.add(servo);
-      const servoRing = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.02, 8, 16), mats.energy);
-      servoRing.position.z = side * 0.065;
+      const servoRing = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.018, 8, 18), mats.energy);
+      servoRing.position.z = side * 0.056;
       shoulder.add(servoRing);
 
-      const innerSpar = new THREE.Mesh(new THREE.BoxGeometry(0.12 * chordScale, 0.56 * spanScale, 0.08), mats.armor);
-      innerSpar.position.set(-0.02, 0.28 * spanScale, side * 0.02);
-      innerSpar.rotation.z = 0.08;
+      // Tapered armored leading spar
+      const innerSpar = new THREE.Mesh(new THREE.BoxGeometry(0.11 * chordScale, 0.56 * spanScale, 0.068), mats.armor);
+      innerSpar.position.set(0.01, 0.28 * spanScale, side * 0.015);
+      innerSpar.rotation.z = 0.07;
       innerSpar.castShadow = true;
       shoulder.add(innerSpar);
 
-      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 0.48 * spanScale, 8), mats.silver);
-      strut.position.set(0.05, 0.27 * spanScale, side * 0.045);
-      strut.rotation.z = 0.08;
+      // Polished hydraulic piston strut along leading edge
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.028, 0.48 * spanScale, 8), mats.silver);
+      strut.position.set(0.06, 0.27 * spanScale, side * 0.036);
+      strut.rotation.z = 0.07;
       shoulder.add(strut);
 
-      for (let i = 0; i < 3; i++) {
-        const f = new THREE.Mesh(secGeo, i === 0 ? mats.armor : mats.silver);
-        f.position.set(-0.07 - i * 0.02, (0.12 + i * 0.15) * spanScale, side * (0.01 - i * 0.008));
-        f.rotation.z = 0.44 + i * 0.12;
-        f.rotation.y = side * 0.12;
-        f.scale.set(0.92 * chordScale, (0.84 + i * 0.12) * spanScale, 1);
-        f.castShadow = true;
+      // Optional precision brass/gunmetal gear-hinge knuckles along leading edge (iconic Solar Owl detail!)
+      if (knuckleRow) {
+        for (let k = 0; k < 4; k++) {
+          const kn = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.085, 10), mats.frame);
+          kn.rotation.x = Math.PI / 2;
+          kn.position.set(0.02 - k * 0.012, (0.14 + k * 0.13) * spanScale, side * 0.025);
+          shoulder.add(kn);
+          const cap = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.009, 6, 12), mats.silver);
+          cap.position.set(0.02 - k * 0.012, (0.14 + k * 0.13) * spanScale, side * 0.068);
+          shoulder.add(cap);
+        }
+      }
+
+      // Layered secondary covert feathers fanning cleanly off the inner spar
+      const secCount = 4;
+      for (let i = 0; i < secCount; i++) {
+        const f = new THREE.Mesh(secGeo, i === 0 ? mats.armor : (i % 2 === 1 ? mats.featherLight : mats.silver));
+        f.position.set(-0.06 - i * 0.024, (0.10 + i * 0.125) * spanScale, side * (0.012 - i * 0.008));
+        f.rotation.z = 0.46 + i * 0.11;
+        f.rotation.y = side * 0.10;
+        f.scale.set(0.90 * chordScale, (0.82 + i * 0.11) * spanScale, 1);
+        f.castShadow = !translucentFeathers;
         shoulder.add(f);
       }
 
       const wrist = new THREE.Group();
-      wrist.position.set(-0.05, 0.55 * spanScale, side * 0.03);
+      wrist.position.set(-0.04, 0.55 * spanScale, side * 0.025);
 
-      const elbowJoint = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.10, 12), mats.frame);
+      const elbowJoint = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.09, 12), mats.frame);
       elbowJoint.rotation.x = Math.PI / 2;
       wrist.add(elbowJoint);
-      const elbowLed = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), mats.energy);
-      elbowLed.position.z = side * 0.055;
+      const elbowLed = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.012, 6, 14), mats.energy);
+      elbowLed.position.z = side * 0.048;
       wrist.add(elbowLed);
 
-      const outerSpar = new THREE.Mesh(new THREE.BoxGeometry(0.095 * chordScale, 0.48 * spanScale, 0.06), mats.silver);
-      outerSpar.position.set(-0.02, 0.24 * spanScale, 0);
-      outerSpar.rotation.z = 0.06;
+      const outerSpar = new THREE.Mesh(new THREE.BoxGeometry(0.082 * chordScale, 0.50 * spanScale, 0.052), mats.silver);
+      outerSpar.position.set(0.0, 0.25 * spanScale, 0);
+      outerSpar.rotation.z = 0.05;
       wrist.add(outerSpar);
 
+      if (knuckleRow) {
+        for (let k = 0; k < 3; k++) {
+          const kn = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.072, 10), mats.frame);
+          kn.rotation.x = Math.PI / 2;
+          kn.position.set(0.0, (0.14 + k * 0.14) * spanScale, side * 0.015);
+          wrist.add(kn);
+        }
+      }
+
+      // Sculpted primary pinion flight feathers fanning like real mechanical raptor blades
       const pinions = [];
       for (let p = 0; p < pinionCount; p++) {
         const fPivot = new THREE.Group();
         const frac = p / Math.max(1, pinionCount - 1);
-        fPivot.position.set(-0.03 - frac * 0.07, (0.43 - frac * 0.33) * spanScale, side * (0.02 - frac * 0.035));
+        fPivot.position.set(-0.02 - frac * 0.075, (0.46 - frac * 0.36) * spanScale, side * (0.018 - frac * 0.032));
 
-        const blade = new THREE.Mesh(
-          featherGeo,
-          p === 0 ? mats.armor : (p % 2 === 1 ? mats.featherLight : mats.silver),
-        );
-        const lenScale = (1.08 - frac * 0.24) * spanScale;
-        blade.scale.set(0.88 * chordScale, lenScale, 1.0);
-        blade.castShadow = true;
+        const bladeMat = translucentFeathers
+          ? (p === 0 ? mats.silver : mats.featherLight)
+          : (p === 0 ? mats.armor : (p % 2 === 1 ? mats.featherLight : mats.silver));
+        const blade = new THREE.Mesh(featherGeo, bladeMat);
+        const lenScale = (1.14 - frac * 0.26) * spanScale;
+        blade.scale.set(0.86 * chordScale, lenScale, 1.0);
+        blade.castShadow = !translucentFeathers;
         fPivot.add(blade);
 
         if (p === 0 || p === 2) {
           const edgeGlow = new THREE.Mesh(edgeGlowGeo, mats.energy);
-          edgeGlow.position.set(0.038 * chordScale, 0.36 * lenScale, side * 0.014);
+          edgeGlow.position.set(0.034 * chordScale, 0.36 * lenScale, side * 0.012);
           edgeGlow.scale.y = lenScale;
           fPivot.add(edgeGlow);
         }
 
-        const baseAngle = -0.04 + frac * 0.68;
+        const baseAngle = -0.06 + frac * 0.72;
         fPivot.rotation.z = baseAngle;
         fPivot.rotation.y = side * (0.05 + frac * 0.06);
         wrist.add(fPivot);
@@ -1605,115 +1821,144 @@ function createAllBirdRigs() {
   };
 
   // ===========================================================================
-  // BIRD 0: CYBER-FALCON (Sleek cobalt/silver swept-crest raptor, cyan turbine)
+  // BIRD 0: CYBER-FALCON (Sculpted cobalt/navy faceted raptor, glowing cyan core, gold cere beak & talons)
   // ===========================================================================
   const buildFalconRig = () => {
     const g = new THREE.Group();
-    const armorMat = new THREE.MeshStandardMaterial({ color: PALETTE.accent, emissive: PALETTE.accent, emissiveIntensity: _light ? 0.06 : 0.18, metalness: 0.36, roughness: _light ? 0.28 : 0.28 });
-    const silverMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.foreground, '#ffffff', _light ? 0.52 : 0.32), metalness: 0.45, roughness: 0.28 });
-    const featherLightMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.foreground, PALETTE.cyan, _light ? 0.34 : 0.34), emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.0 : 0.1, metalness: 0.42, roughness: _light ? 0.34 : 0.28 });
-    const frameMat = new THREE.MeshStandardMaterial({ color: mixColor(_light ? PALETTE.foreground : PALETTE.background, PALETTE.muted, _light ? 0.28 : 0.38), metalness: 0.44, roughness: 0.38 });
-    const beakMat = new THREE.MeshStandardMaterial({ color: _light ? mixColor(PALETTE.orange, PALETTE.yellow, 0.25) : PALETTE.orange, emissive: PALETTE.orange, emissiveIntensity: _light ? 0.0 : 0.16, metalness: 0.32, roughness: 0.34 });
-    const visorMat = new THREE.MeshStandardMaterial({ color: PALETTE.yellow, emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.35 : 1.35, roughness: 0.12 });
-    const eMat = new THREE.MeshStandardMaterial({ color: PALETTE.cyan, emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.3 : 1.35, roughness: 0.15 });
+    const darkAnchor = _light ? PALETTE.foreground : PALETTE.background;
+    const cobaltMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.blue, PALETTE.accent, 0.55), emissive: PALETTE.accent, emissiveIntensity: _light ? 0.06 : 0.20, metalness: 0.48, roughness: 0.24, flatShading: true });
+    const navyMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.blue, darkAnchor, _light ? 0.42 : 0.52), metalness: 0.54, roughness: 0.30, flatShading: true });
+    const silverMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.foreground, PALETTE.cyan, _light ? 0.26 : 0.42), metalness: 0.56, roughness: 0.22, flatShading: true });
+    const featherCyanMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.blue, PALETTE.cyan, _light ? 0.44 : 0.52), emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.04 : 0.16, metalness: 0.46, roughness: 0.24, flatShading: true });
+    const frameMat = new THREE.MeshStandardMaterial({ color: mixColor(darkAnchor, PALETTE.muted, _light ? 0.35 : 0.32), metalness: 0.58, roughness: 0.34, flatShading: true });
+    const goldMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.yellow, PALETTE.orange, 0.32), emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.04 : 0.16, metalness: 0.56, roughness: 0.26, flatShading: true });
+    const visorMat = new THREE.MeshStandardMaterial({ color: PALETTE.cyan, emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.55 : 1.85, roughness: 0.08 });
+    const eMat = new THREE.MeshStandardMaterial({ color: PALETTE.cyan, emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.42 : 1.65, roughness: 0.12 });
 
-    const bodyShape = new THREE.Shape();
-    bodyShape.moveTo(-0.62, 0.02); bodyShape.quadraticCurveTo(-0.32, -0.17, 0.06, -0.21);
-    bodyShape.quadraticCurveTo(0.36, -0.19, 0.50, -0.02); bodyShape.lineTo(0.42, 0.14);
-    bodyShape.quadraticCurveTo(0.18, 0.23, -0.16, 0.17); bodyShape.lineTo(-0.60, 0.08); bodyShape.closePath();
-    const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, { depth: 0.26, bevelEnabled: true, bevelThickness: 0.065, bevelSize: 0.045, bevelSegments: 3 });
-    bodyGeo.translate(0, 0, -0.13);
-    const bodyMesh = new THREE.Mesh(bodyGeo, frameMat); bodyMesh.castShadow = true; g.add(bodyMesh);
+    // Sculpted 3D faceted aerodynamic raptor fuselage via LatheGeometry (true rounded avian breast & tapered tail!)
+    const fusePts = [
+      new THREE.Vector2(0.02, -0.66),
+      new THREE.Vector2(0.085, -0.50),
+      new THREE.Vector2(0.155, -0.26),
+      new THREE.Vector2(0.225, 0.02),
+      new THREE.Vector2(0.245, 0.24),
+      new THREE.Vector2(0.195, 0.42),
+      new THREE.Vector2(0.09, 0.52),
+    ];
+    const fuseGeo = new THREE.LatheGeometry(fusePts, 8);
+    fuseGeo.rotateZ(-Math.PI / 2);
+    fuseGeo.scale(1.0, 0.94, 0.84);
+    const fuseMesh = new THREE.Mesh(fuseGeo, navyMat);
+    fuseMesh.castShadow = true;
+    g.add(fuseMesh);
 
+    // Layered sculpted cobalt dorsal saddle armor + bright silver-blue breast plate
     const cowlShape = new THREE.Shape();
-    cowlShape.moveTo(-0.42, 0.09); cowlShape.lineTo(0.14, 0.25); cowlShape.lineTo(0.48, 0.11);
-    cowlShape.lineTo(0.44, -0.06); cowlShape.lineTo(0.08, -0.12); cowlShape.lineTo(-0.38, 0.01); cowlShape.closePath();
-    const cowlGeo = new THREE.ExtrudeGeometry(cowlShape, { depth: 0.30, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.025, bevelSegments: 2 });
+    cowlShape.moveTo(-0.46, 0.07); cowlShape.lineTo(-0.08, 0.24); cowlShape.lineTo(0.32, 0.23);
+    cowlShape.lineTo(0.49, 0.09); cowlShape.lineTo(0.38, -0.04); cowlShape.lineTo(-0.04, 0.05);
+    cowlShape.lineTo(-0.44, 0.01); cowlShape.closePath();
+    const cowlGeo = new THREE.ExtrudeGeometry(cowlShape, { depth: 0.30, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.024, bevelSegments: 1 });
     cowlGeo.translate(0, 0, -0.15);
-    const cowlMesh = new THREE.Mesh(cowlGeo, armorMat); cowlMesh.castShadow = true; g.add(cowlMesh);
+    const cowlMesh = new THREE.Mesh(cowlGeo, cobaltMat); cowlMesh.castShadow = true; g.add(cowlMesh);
 
-    const keelShape = new THREE.Shape();
-    keelShape.moveTo(-0.22, -0.15); keelShape.lineTo(0.12, -0.25); keelShape.lineTo(0.48, -0.10);
-    keelShape.lineTo(0.42, -0.02); keelShape.lineTo(0.06, -0.13); keelShape.closePath();
-    const keelGeo = new THREE.ExtrudeGeometry(keelShape, { depth: 0.18, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.018, bevelSegments: 2 });
-    keelGeo.translate(0, 0, -0.09);
-    g.add(new THREE.Mesh(keelGeo, silverMat));
+    // Faceted sculpted silver-cobalt chest plate with glowing cyan diamond arc reactor!
+    const chestPlate = new THREE.Mesh(new THREE.OctahedronGeometry(0.19, 1), cobaltMat);
+    chestPlate.scale.set(1.25, 0.92, 0.96);
+    chestPlate.position.set(0.24, -0.06, 0);
+    g.add(chestPlate);
 
+    const chestCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.068, 0), eMat);
+    chestCore.scale.set(0.65, 1.1, 0.85);
+    chestCore.position.set(0.44, -0.06, 0);
+    g.add(chestCore);
+
+    // Stepped dorsal aero-scales running down the back
     for (let s = 0; s < 3; s++) {
-      const seg = new THREE.Mesh(new THREE.BoxGeometry(0.16 - s * 0.02, 0.06, 0.24 - s * 0.04), s === 1 ? silverMat : armorMat);
-      seg.position.set(-0.22 - s * 0.14, 0.16 - s * 0.035, 0); seg.rotation.z = -0.18; g.add(seg);
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(0.16 - s * 0.02, 0.052, 0.22 - s * 0.04), s === 1 ? silverMat : cobaltMat);
+      seg.position.set(-0.22 - s * 0.14, 0.15 - s * 0.035, 0); seg.rotation.z = -0.18; g.add(seg);
     }
 
+    // Precision circular gunmetal shoulder/flank turbine core with glowing cyan halo ring
     const rotor = new THREE.Group();
     rotor.position.set(0.04, -0.02, 0);
     for (const side of [-1, 1]) {
-      const ring = new THREE.Mesh(coreRingGeo, eMat); ring.position.z = side * 0.185; rotor.add(ring);
+      const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.04, 14), frameMat);
+      housing.rotation.x = Math.PI / 2; housing.position.z = side * 0.185; rotor.add(housing);
+      const ring = new THREE.Mesh(coreRingGeo, eMat); ring.position.z = side * 0.205; rotor.add(ring);
       for (let b = 0; b < 3; b++) {
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.022, 0.02), silverMat);
-        spoke.position.z = side * 0.19; spoke.rotation.z = (b / 3) * Math.PI; rotor.add(spoke);
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.020, 0.018), silverMat);
+        spoke.position.z = side * 0.21; spoke.rotation.z = (b / 3) * Math.PI; rotor.add(spoke);
       }
     }
     g.add(rotor);
 
-    for (const side of [-1, 1]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.045, 0.045), frameMat);
-      leg.position.set(-0.14, -0.22, side * 0.10); leg.rotation.z = 0.28; g.add(leg);
-      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.12, 4), silverMat);
-      claw.rotation.z = Math.PI * 0.62; claw.position.set(-0.27, -0.25, side * 0.10); g.add(claw);
-    }
+    // Articulated metallic raptor legs & gleaming golden talons!
+    addArticulatedLegs(g, frameMat, goldMat, { y: -0.18, x: -0.06, z: 0.105, scale: 0.95 });
 
+    // Sleek armored peregrine helmet head with glowing cyan optic eyes & gold-cere hooked beak
     const hp = new THREE.Group();
-    hp.position.set(0.46, 0.12, 0);
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.095, 0.16, 10), frameMat);
-    neck.rotation.z = -1.15; neck.position.set(-0.04, -0.02, 0); hp.add(neck);
+    hp.position.set(0.47, 0.14, 0);
 
+    // Collar armor neck ring
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.125, 0.16, 8), navyMat);
+    neck.rotation.z = -0.95; neck.position.set(-0.04, -0.03, 0); hp.add(neck);
+
+    // Sculpted faceted falcon helmet skull
     const headShape = new THREE.Shape();
-    headShape.moveTo(-0.12, -0.08); headShape.lineTo(0.24, -0.07); headShape.lineTo(0.30, 0.04);
-    headShape.lineTo(0.12, 0.16); headShape.lineTo(-0.18, 0.18); headShape.lineTo(-0.08, 0.04); headShape.closePath();
-    const headGeo = new THREE.ExtrudeGeometry(headShape, { depth: 0.20, bevelEnabled: true, bevelThickness: 0.032, bevelSize: 0.022, bevelSegments: 2 });
-    headGeo.translate(0, 0, -0.10);
-    const headMesh = new THREE.Mesh(headGeo, armorMat); headMesh.castShadow = true; hp.add(headMesh);
+    headShape.moveTo(-0.14, -0.09); headShape.lineTo(0.22, -0.07); headShape.lineTo(0.28, 0.04);
+    headShape.lineTo(0.10, 0.17); headShape.lineTo(-0.20, 0.18); headShape.lineTo(-0.12, 0.04); headShape.closePath();
+    const headGeo = new THREE.ExtrudeGeometry(headShape, { depth: 0.19, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.022, bevelSegments: 1 });
+    headGeo.translate(0, 0, -0.095);
+    const headMesh = new THREE.Mesh(headGeo, cobaltMat); headMesh.castShadow = true; hp.add(headMesh);
+
+    // Razor swept metallic brow crest & twin cheek plates
+    const browCrown = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.042, 0.16), silverMat);
+    browCrown.position.set(0.02, 0.17, 0); browCrown.rotation.z = -0.10; hp.add(browCrown);
 
     const crestShape = new THREE.Shape();
-    crestShape.moveTo(0, 0); crestShape.lineTo(-0.34, 0.14); crestShape.lineTo(-0.16, 0.01); crestShape.closePath();
-    const crestGeo = new THREE.ExtrudeGeometry(crestShape, { depth: 0.022, bevelEnabled: false });
+    crestShape.moveTo(0, 0); crestShape.lineTo(-0.34, 0.11); crestShape.lineTo(-0.16, -0.01); crestShape.closePath();
+    const crestGeo = new THREE.ExtrudeGeometry(crestShape, { depth: 0.020, bevelEnabled: false });
     for (const side of [-1, 1]) {
       const fin = new THREE.Mesh(crestGeo, silverMat);
-      fin.position.set(0.04, 0.13, side * 0.075); fin.rotation.y = side * -0.18; hp.add(fin);
+      fin.position.set(0.04, 0.14, side * 0.072); fin.rotation.y = side * -0.16; hp.add(fin);
+      // Fierce glowing cyan optic eye recessed under angular dark brow
+      const eyeSocket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.055, 0.032), frameMat);
+      eyeSocket.position.set(0.12, 0.04, side * 0.122); eyeSocket.rotation.z = -0.16; hp.add(eyeSocket);
+      const eyeGlow = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), visorMat);
+      eyeGlow.scale.set(1.35, 0.78, 0.7);
+      eyeGlow.position.set(0.13, 0.038, side * 0.132); hp.add(eyeGlow);
     }
 
-    const visorShape = new THREE.Shape();
-    visorShape.moveTo(0.0, 0.04); visorShape.lineTo(0.24, 0.01); visorShape.lineTo(0.18, -0.045); visorShape.lineTo(-0.03, 0.0); visorShape.closePath();
-    const visorGeo = new THREE.ExtrudeGeometry(visorShape, { depth: 0.285, bevelEnabled: false }); visorGeo.translate(0, 0, -0.1425);
-    hp.add(new THREE.Mesh(visorGeo, visorMat));
-
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.035, 0.295), frameMat);
-    brow.position.set(0.11, 0.06, 0); brow.rotation.z = -0.14; hp.add(brow);
+    // Two-tone falcon beak: golden yellow cere + sharp dark steel hooked raptor tip!
+    const cere = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.095, 0.11), goldMat);
+    cere.position.set(0.27, 0.005, 0); cere.rotation.z = -0.15; hp.add(cere);
 
     const ubShape = new THREE.Shape();
-    ubShape.moveTo(0.22, 0.05); ubShape.quadraticCurveTo(0.42, 0.03, 0.56, -0.09); ubShape.lineTo(0.44, -0.05); ubShape.lineTo(0.22, -0.04); ubShape.closePath();
-    const ubGeo = new THREE.ExtrudeGeometry(ubShape, { depth: 0.10, bevelEnabled: true, bevelThickness: 0.016, bevelSize: 0.012, bevelSegments: 2 });
-    ubGeo.translate(0, 0, -0.05);
-    hp.add(new THREE.Mesh(ubGeo, beakMat));
+    ubShape.moveTo(0.29, 0.05); ubShape.quadraticCurveTo(0.45, 0.02, 0.54, -0.10);
+    ubShape.lineTo(0.43, -0.05); ubShape.lineTo(0.29, -0.04); ubShape.closePath();
+    const ubGeo = new THREE.ExtrudeGeometry(ubShape, { depth: 0.088, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.010, bevelSegments: 1 });
+    ubGeo.translate(0, 0, -0.044);
+    hp.add(new THREE.Mesh(ubGeo, frameMat));
 
     const bl = new THREE.Group(); bl.position.set(0.22, -0.05, 0);
     const lbShape = new THREE.Shape();
-    lbShape.moveTo(0, 0.01); lbShape.lineTo(0.26, -0.02); lbShape.lineTo(0.16, -0.065); lbShape.lineTo(0, -0.045); lbShape.closePath();
-    const lbGeo = new THREE.ExtrudeGeometry(lbShape, { depth: 0.07, bevelEnabled: false }); lbGeo.translate(0, 0, -0.035);
+    lbShape.moveTo(0, 0.01); lbShape.lineTo(0.23, -0.02); lbShape.lineTo(0.14, -0.062); lbShape.lineTo(0, -0.042); lbShape.closePath();
+    const lbGeo = new THREE.ExtrudeGeometry(lbShape, { depth: 0.064, bevelEnabled: false }); lbGeo.translate(0, 0, -0.032);
     bl.add(new THREE.Mesh(lbGeo, frameMat));
     hp.add(bl);
     g.add(hp);
 
-    const tp = new THREE.Group(); tp.position.set(-0.56, 0.03, 0);
-    const tg = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.16, 10), frameMat); tg.rotation.x = Math.PI / 2; tp.add(tg);
-    const tvGeo = makeFeatherGeo(0.58, 0.18, 0.024); tvGeo.rotateZ(Math.PI / 2);
+    // Swept notched cyber-falcon tail feathers with cyan edge shimmer
+    const tp = new THREE.Group(); tp.position.set(-0.56, 0.02, 0);
+    const tg = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.072, 0.15, 10), frameMat); tg.rotation.x = Math.PI / 2; tp.add(tg);
+    const tvGeo = makeFeatherGeo(0.64, 0.17, 0.022); tvGeo.rotateZ(Math.PI / 2);
     const tfs = [];
     for (const cfg of [
-      { z: 0.0, scale: 1.05, spreadY: 0.0, mat: armorMat },
-      { z: 0.055, scale: 0.92, spreadY: 0.18, mat: silverMat },
-      { z: -0.055, scale: 0.92, spreadY: -0.18, mat: silverMat },
-      { z: 0.10, scale: 0.78, spreadY: 0.34, mat: featherLightMat },
-      { z: -0.10, scale: 0.78, spreadY: -0.34, mat: featherLightMat },
+      { z: 0.0, scale: 0.96, spreadY: 0.0, mat: navyMat },
+      { z: 0.055, scale: 1.06, spreadY: 0.18, mat: cobaltMat },
+      { z: -0.055, scale: 1.06, spreadY: -0.18, mat: cobaltMat },
+      { z: 0.105, scale: 0.92, spreadY: 0.34, mat: featherCyanMat },
+      { z: -0.105, scale: 0.92, spreadY: -0.34, mat: featherCyanMat },
     ]) {
       const vane = new THREE.Mesh(tvGeo, cfg.mat);
       vane.position.set(-0.02, 0, cfg.z); vane.scale.set(cfg.scale, 0.85, 1.0); vane.rotation.y = cfg.spreadY;
@@ -1721,96 +1966,144 @@ function createAllBirdRigs() {
     }
     g.add(tp);
 
-    const tOut = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.44, 10), new THREE.MeshStandardMaterial({ color: PALETTE.cyan, emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.3 : 1.4, transparent: true, opacity: 0.75, roughness: 0.15 }));
-    tOut.rotation.z = Math.PI / 2; tOut.position.set(-0.74, -0.07, 0); g.add(tOut);
-    const tIn = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.28, 8), new THREE.MeshStandardMaterial({ color: PALETTE.yellow, emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.35 : 1.65, transparent: true, opacity: 0.95, roughness: 0.1 }));
-    tIn.rotation.z = Math.PI / 2; tIn.position.set(-0.68, -0.07, 0); g.add(tIn);
+    const tOut = new THREE.Mesh(new THREE.ConeGeometry(0.10, 0.48, 10), new THREE.MeshStandardMaterial({ color: PALETTE.cyan, emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.35 : 1.55, transparent: true, opacity: 0.78, roughness: 0.12 }));
+    tOut.rotation.z = Math.PI / 2; tOut.position.set(-0.76, -0.05, 0); g.add(tOut);
+    const tIn = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.30, 8), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.4 : 1.8, transparent: true, opacity: 0.95, roughness: 0.08 }));
+    tIn.rotation.z = Math.PI / 2; tIn.position.set(-0.69, -0.05, 0); g.add(tIn);
 
-    const rigWings = makeRigWings(g, { armor: armorMat, silver: silverMat, featherLight: featherLightMat, frame: frameMat, energy: eMat }, { whooshColor: PALETTE.cyan });
-    return { group: g, headPivot: hp, beakLower: bl, tailPivot: tp, coreRotor: rotor, visorGlowMat: visorMat, visorBaseColor: PALETTE.yellow, energyMat: eMat, thrusterOuter: tOut, thrusterInner: tIn, wings: rigWings, tailFeathers: tfs, spec: BIRD_TYPES[0] };
+    const rigWings = makeRigWings(
+      g,
+      { armor: cobaltMat, silver: silverMat, featherLight: featherCyanMat, frame: frameMat, energy: eMat },
+      { pinionCount: 6, featherGeo: priFeatherGeo, spanScale: 1.04, chordScale: 0.96, shoulderPos: [0.08, 0.14, 0.19], whooshColor: PALETTE.cyan },
+    );
+    return { group: g, headPivot: hp, beakLower: bl, tailPivot: tp, coreRotor: rotor, visorGlowMat: visorMat, visorBaseColor: PALETTE.cyan, energyMat: eMat, thrusterOuter: tOut, thrusterInner: tIn, wings: rigWings, tailFeathers: tfs, spec: BIRD_TYPES[0] };
   };
 
   // ===========================================================================
-  // BIRD 1: HUMMING-DRONE (Iridescent teal-cyan & bright gold needle-beaked interceptor)
+  // BIRD 1: HUMMING-DRONE (Jewel-faceted emerald-teal & gold origami hummingbird, curved needle beak & gossamer wings)
   // ===========================================================================
   const buildHummerRig = () => {
     const g = new THREE.Group();
-    const emeraldMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.cyan, PALETTE.green, 0.22), emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.08 : 0.30, metalness: 0.48, roughness: 0.20 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.yellow, PALETTE.orange, 0.22), emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.05 : 0.20, metalness: 0.55, roughness: 0.22 });
-    const limeMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.cyan, '#ffffff', _light ? 0.22 : 0.45), emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.04 : 0.22, metalness: 0.40, roughness: 0.24 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.background, PALETTE.muted, _light ? 0.68 : 0.32), metalness: 0.5, roughness: 0.34 });
-    const visorMat = new THREE.MeshStandardMaterial({ color: PALETTE.yellow, emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.4 : 1.55, roughness: 0.1 });
-    const eMat = new THREE.MeshStandardMaterial({ color: PALETTE.cyan, emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.35 : 1.55, roughness: 0.12 });
+    const darkAnchor = _light ? PALETTE.foreground : PALETTE.background;
+    const tealMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.cyan, PALETTE.green, 0.38), emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.06 : 0.24, metalness: 0.54, roughness: 0.20, flatShading: true });
+    const deepTealMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.cyan, darkAnchor, _light ? 0.38 : 0.48), metalness: 0.58, roughness: 0.26, flatShading: true });
+    const goldMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.yellow, PALETTE.orange, 0.28), emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.05 : 0.22, metalness: 0.64, roughness: 0.20, flatShading: true });
+    const crystalWingMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.cyan, '#ffffff', _light ? 0.30 : 0.46), emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.08 : 0.32, metalness: 0.35, roughness: 0.18, transparent: true, opacity: _light ? 0.84 : 0.80, side: THREE.DoubleSide, flatShading: true });
+    const crownHighlightMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.cyan, '#ffffff', 0.62), metalness: 0.48, roughness: 0.14, flatShading: true });
+    const darkMat = new THREE.MeshStandardMaterial({ color: mixColor(darkAnchor, PALETTE.muted, _light ? 0.28 : 0.26), metalness: 0.62, roughness: 0.28, flatShading: true });
+    const visorMat = new THREE.MeshStandardMaterial({ color: PALETTE.yellow, emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.45 : 1.65, roughness: 0.08 });
+    const eMat = new THREE.MeshStandardMaterial({ color: PALETTE.cyan, emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.38 : 1.65, roughness: 0.10 });
 
-    // Compact teardrop hummingbird fuselage
-    const bodyShape = new THREE.Shape();
-    bodyShape.moveTo(-0.50, 0.03); bodyShape.quadraticCurveTo(-0.22, -0.15, 0.12, -0.16);
-    bodyShape.quadraticCurveTo(0.36, -0.13, 0.42, 0.04); bodyShape.quadraticCurveTo(0.24, 0.20, -0.10, 0.16);
-    bodyShape.lineTo(-0.50, 0.08); bodyShape.closePath();
-    const bGeo = new THREE.ExtrudeGeometry(bodyShape, { depth: 0.22, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.035, bevelSegments: 3 });
-    bGeo.translate(0, 0, -0.11);
-    g.add(new THREE.Mesh(bGeo, emeraldMat));
+    // Sculpted jewel-faceted teardrop hummingbird torso (6-sided Lathe for crisp origami diamond planes!)
+    const hPts = [
+      new THREE.Vector2(0.02, -0.54),
+      new THREE.Vector2(0.08, -0.36),
+      new THREE.Vector2(0.155, -0.12),
+      new THREE.Vector2(0.205, 0.12),
+      new THREE.Vector2(0.175, 0.32),
+      new THREE.Vector2(0.085, 0.44),
+    ];
+    const hGeo = new THREE.LatheGeometry(hPts, 6);
+    hGeo.rotateZ(-Math.PI / 2);
+    hGeo.scale(1.0, 0.92, 0.84);
+    const hBody = new THREE.Mesh(hGeo, tealMat);
+    hBody.castShadow = true;
+    g.add(hBody);
 
-    // Sleek golden throat & chest keel
-    const chestShape = new THREE.Shape();
-    chestShape.moveTo(-0.18, -0.12); chestShape.lineTo(0.14, -0.20); chestShape.lineTo(0.40, -0.05);
-    chestShape.lineTo(0.34, 0.03); chestShape.lineTo(0.06, -0.10); chestShape.closePath();
-    const cGeo = new THREE.ExtrudeGeometry(chestShape, { depth: 0.16, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.015, bevelSegments: 2 });
-    cGeo.translate(0, 0, -0.08);
-    g.add(new THREE.Mesh(cGeo, goldMat));
+    // Signature gleaming geometric gold diamond chest & throat facets!
+    const goldChest = new THREE.Mesh(new THREE.OctahedronGeometry(0.17, 0), goldMat);
+    goldChest.scale.set(1.15, 0.88, 0.98);
+    goldChest.position.set(0.18, -0.05, 0);
+    g.add(goldChest);
 
-    // Glowing dual emerald gyro-halo core on flanks
+    const dorsalFacet = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), deepTealMat);
+    dorsalFacet.scale.set(1.85, 0.62, 0.82);
+    dorsalFacet.position.set(-0.08, 0.12, 0);
+    g.add(dorsalFacet);
+
+    // Sleek glowing emerald-cyan gyro-halo core on flanks
     const rotor = new THREE.Group();
-    rotor.position.set(0.05, 0.0, 0);
+    rotor.position.set(0.04, 0.0, 0);
     for (const side of [-1, 1]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.022, 8, 20), eMat);
-      ring.position.z = side * 0.155; rotor.add(ring);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.018, 6, 16), eMat);
+      ring.position.z = side * 0.162; rotor.add(ring);
       for (let b = 0; b < 4; b++) {
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.018, 0.016), goldMat);
-        blade.position.z = side * 0.16; blade.rotation.z = (b / 4) * Math.PI; rotor.add(blade);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.015, 0.014), goldMat);
+        blade.position.z = side * 0.166; blade.rotation.z = (b / 4) * Math.PI; rotor.add(blade);
       }
     }
     g.add(rotor);
 
-    // Nimble Hummingbird Head + unmistakable long slender needle-rapier beak!
+    // Tiny delicate tucked mechanical hummingbird claws
+    addArticulatedLegs(g, darkMat, darkMat, { y: -0.14, x: -0.06, z: 0.075, scale: 0.62 });
+
+    // Jewel-faceted hummingbird head with gleaming specular crown, golden cheek bands & curved needle beak!
     const hp = new THREE.Group();
-    hp.position.set(0.40, 0.12, 0);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.155, 12, 10), emeraldMat);
-    skull.scale.set(1.15, 0.92, 0.85); hp.add(skull);
+    hp.position.set(0.41, 0.14, 0);
 
-    // Swept iridescent crown tuft
-    const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.28, 5), goldMat);
-    tuft.rotation.z = 1.15; tuft.position.set(-0.14, 0.14, 0); hp.add(tuft);
+    const skull = new THREE.Mesh(new THREE.IcosahedronGeometry(0.158, 1), tealMat);
+    skull.scale.set(1.18, 0.94, 0.88);
+    hp.add(skull);
 
-    // Wrap-around glowing cyan flight visor
-    const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.018, 8, 14), darkMat);
+    // Bright specular crown facet on top of head
+    const crownFacet = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), crownHighlightMat);
+    crownFacet.scale.set(1.25, 0.45, 0.85);
+    crownFacet.position.set(0.01, 0.125, 0);
+    hp.add(crownFacet);
+
+    // Golden cheek plates + crisp glossy optic eye lenses
     for (const side of [-1, 1]) {
-      const er = eyeRing.clone(); er.position.set(0.08, 0.03, side * 0.115); er.rotation.y = side * 0.25; hp.add(er);
-      const lens = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), visorMat);
-      lens.position.set(0.085, 0.03, side * 0.118); hp.add(lens);
+      const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.065, 0.035), goldMat);
+      cheek.position.set(0.04, -0.035, side * 0.115); cheek.rotation.z = 0.22; hp.add(cheek);
+      const er = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.014, 6, 12), darkMat);
+      er.position.set(0.085, 0.028, side * 0.118); er.rotation.y = side * 0.35; hp.add(er);
+      const lens = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), visorMat);
+      lens.position.set(0.088, 0.028, side * 0.122); hp.add(lens);
     }
 
-    // Long needle-thin metallic hummingbird rapier beak (0.76 units!)
-    const upperNeedle = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.76, 8), goldMat);
-    upperNeedle.rotation.z = -Math.PI / 2 - 0.04;
-    upperNeedle.position.set(0.50, -0.01, 0);
-    hp.add(upperNeedle);
+    // Gracefully downward-curved ultra-slender hummingbird needle beak (TubeGeometry!)
+    const beakCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.14, 0.015, 0),
+      new THREE.Vector3(0.46, -0.005, 0),
+      new THREE.Vector3(0.76, -0.075, 0),
+      new THREE.Vector3(0.92, -0.14, 0),
+    ]);
+    const needleGeo = new THREE.TubeGeometry(beakCurve, 14, 0.020, 6, false);
+    // Taper radius cleanly toward needle tip
+    const np = needleGeo.attributes.position;
+    for (let i = 0; i < np.count; i++) {
+      const vx = np.getX(i);
+      const u = THREE.MathUtils.clamp((vx - 0.14) / 0.78, 0, 1);
+      const pt = beakCurve.getPoint(u);
+      const taper = 1.0 - u * 0.78;
+      np.setY(i, pt.y + (np.getY(i) - pt.y) * taper);
+      np.setZ(i, pt.z + (np.getZ(i) - pt.z) * taper);
+    }
+    needleGeo.computeVertexNormals();
+    hp.add(new THREE.Mesh(needleGeo, darkMat));
 
-    const bl = new THREE.Group(); bl.position.set(0.14, -0.04, 0);
-    const lowerNeedle = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.52, 6), darkMat);
-    lowerNeedle.rotation.z = -Math.PI / 2 + 0.03;
-    lowerNeedle.position.set(0.26, -0.01, 0);
+    const beakCollar = new THREE.Mesh(new THREE.ConeGeometry(0.044, 0.14, 6), goldMat);
+    beakCollar.rotation.z = -Math.PI / 2;
+    beakCollar.position.set(0.20, 0.01, 0);
+    hp.add(beakCollar);
+
+    const bl = new THREE.Group(); bl.position.set(0.14, -0.025, 0);
+    const lowerNeedle = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.44, 5), darkMat);
+    lowerNeedle.rotation.z = -Math.PI / 2 + 0.08;
+    lowerNeedle.position.set(0.22, -0.02, 0);
     bl.add(lowerNeedle);
     hp.add(bl);
     g.add(hp);
 
-    // Deeply forked swallow-tail streamers!
-    const tp = new THREE.Group(); tp.position.set(-0.48, 0.04, 0);
-    const forkGeo = makeFeatherGeo(0.76, 0.13, 0.02); forkGeo.rotateZ(Math.PI / 2);
+    // Deeply forked iridescent teal & gold hummingbird tail!
+    const tp = new THREE.Group(); tp.position.set(-0.48, 0.02, 0);
+    const forkGeo = makeFeatherGeo(0.78, 0.13, 0.018); forkGeo.rotateZ(Math.PI / 2);
     const tfs = [];
     for (const cfg of [
-      { z: 0.085, scale: 1.15, spreadY: 0.36, mat: emeraldMat },
-      { z: -0.085, scale: 1.15, spreadY: -0.36, mat: emeraldMat },
+      { z: 0.08, scale: 1.16, spreadY: 0.34, mat: tealMat },
+      { z: -0.08, scale: 1.16, spreadY: -0.34, mat: tealMat },
+      { z: 0.032, scale: 0.88, spreadY: 0.14, mat: crystalWingMat },
+      { z: -0.032, scale: 0.88, spreadY: -0.14, mat: crystalWingMat },
       { z: 0.0, scale: 0.58, spreadY: 0.0, mat: goldMat },
     ]) {
       const vane = new THREE.Mesh(forkGeo, cfg.mat);
@@ -1819,107 +2112,126 @@ function createAllBirdRigs() {
     }
     g.add(tp);
 
-    const tOut = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.38, 10), new THREE.MeshStandardMaterial({ color: PALETTE.green, emissive: PALETTE.green, emissiveIntensity: _light ? 0.3 : 1.5, transparent: true, opacity: 0.78, roughness: 0.15 }));
-    tOut.rotation.z = Math.PI / 2; tOut.position.set(-0.66, -0.05, 0); g.add(tOut);
-    const tIn = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.24, 8), new THREE.MeshStandardMaterial({ color: PALETTE.cyan, emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.35 : 1.7, transparent: true, opacity: 0.95, roughness: 0.1 }));
-    tIn.rotation.z = Math.PI / 2; tIn.position.set(-0.60, -0.05, 0); g.add(tIn);
+    const tOut = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.38, 10), new THREE.MeshStandardMaterial({ color: PALETTE.cyan, emissive: PALETTE.cyan, emissiveIntensity: _light ? 0.32 : 1.55, transparent: true, opacity: 0.78, roughness: 0.12 }));
+    tOut.rotation.z = Math.PI / 2; tOut.position.set(-0.66, -0.04, 0); g.add(tOut);
+    const tIn = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.24, 8), new THREE.MeshStandardMaterial({ color: PALETTE.yellow, emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.38 : 1.75, transparent: true, opacity: 0.95, roughness: 0.1 }));
+    tIn.rotation.z = Math.PI / 2; tIn.position.set(-0.60, -0.04, 0); g.add(tIn);
 
     const rigWings = makeRigWings(
       g,
-      { armor: emeraldMat, silver: goldMat, featherLight: limeMat, frame: darkMat, energy: eMat },
-      { pinionCount: 4, featherGeo: humFeatherGeo, spanScale: 0.94, chordScale: 0.78, shoulderPos: [0.06, 0.13, 0.16], whooshColor: PALETTE.green },
+      { armor: tealMat, silver: goldMat, featherLight: crystalWingMat, frame: darkMat, energy: eMat },
+      { pinionCount: 5, featherGeo: humFeatherGeo, spanScale: 1.02, chordScale: 0.84, shoulderPos: [0.06, 0.13, 0.16], whooshColor: PALETTE.cyan, translucentFeathers: true },
     );
     return { group: g, headPivot: hp, beakLower: bl, tailPivot: tp, coreRotor: rotor, visorGlowMat: visorMat, visorBaseColor: PALETTE.yellow, energyMat: eMat, thrusterOuter: tOut, thrusterInner: tIn, wings: rigWings, tailFeathers: tfs, spec: BIRD_TYPES[1] };
   };
 
   // ===========================================================================
-  // BIRD 2: SOLAR OWL (Copper-gold & ivory broad-winged glider with owl ears!)
+  // BIRD 2: SOLAR OWL (Burnished antique-bronze & gold clockwork armor owl, gear-knuckle wings, glowing amber eyes & bold talons!)
   // ===========================================================================
   const buildOwlRig = () => {
     const g = new THREE.Group();
-    const bronzeMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.orange, PALETTE.yellow, 0.35), emissive: PALETTE.orange, emissiveIntensity: _light ? 0.04 : 0.16, metalness: 0.44, roughness: 0.30 });
-    const ivoryMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.foreground, PALETTE.yellow, _light ? 0.18 : 0.30), metalness: 0.30, roughness: 0.34 });
-    const featherGoldMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.yellow, '#ffffff', _light ? 0.15 : 0.35), emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.02 : 0.10, metalness: 0.35, roughness: 0.32 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.background, PALETTE.muted, _light ? 0.62 : 0.30), metalness: 0.48, roughness: 0.38 });
-    const visorMat = new THREE.MeshStandardMaterial({ color: PALETTE.yellow, emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.4 : 1.55, roughness: 0.1 });
-    const eMat = new THREE.MeshStandardMaterial({ color: PALETTE.orange, emissive: PALETTE.orange, emissiveIntensity: _light ? 0.32 : 1.45, roughness: 0.14 });
+    const darkAnchor = _light ? PALETTE.foreground : PALETTE.background;
+    const bronzeMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.orange, '#8c6239', 0.45), emissive: PALETTE.orange, emissiveIntensity: _light ? 0.03 : 0.14, metalness: 0.62, roughness: 0.26, flatShading: true });
+    const antiqueGoldMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.yellow, PALETTE.orange, 0.36), emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.04 : 0.16, metalness: 0.68, roughness: 0.22, flatShading: true });
+    const darkBronzeMat = new THREE.MeshStandardMaterial({ color: mixColor('#5a3e22', darkAnchor, _light ? 0.35 : 0.42), metalness: 0.60, roughness: 0.34, flatShading: true });
+    const darkMat = new THREE.MeshStandardMaterial({ color: mixColor(darkAnchor, PALETTE.muted, _light ? 0.32 : 0.28), metalness: 0.62, roughness: 0.36, flatShading: true });
+    const visorMat = new THREE.MeshStandardMaterial({ color: PALETTE.yellow, emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.55 : 1.95, roughness: 0.08 });
+    const eMat = new THREE.MeshStandardMaterial({ color: PALETTE.orange, emissive: PALETTE.orange, emissiveIntensity: _light ? 0.36 : 1.55, roughness: 0.12 });
 
-    // Noble broad armored owl torso
-    const bodyShape = new THREE.Shape();
-    bodyShape.moveTo(-0.56, 0.04); bodyShape.quadraticCurveTo(-0.26, -0.22, 0.12, -0.25);
-    bodyShape.quadraticCurveTo(0.42, -0.22, 0.48, 0.02); bodyShape.quadraticCurveTo(0.32, 0.25, -0.14, 0.22);
-    bodyShape.lineTo(-0.56, 0.11); bodyShape.closePath();
-    const bGeo = new THREE.ExtrudeGeometry(bodyShape, { depth: 0.30, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.05, bevelSegments: 3 });
-    bGeo.translate(0, 0, -0.15);
-    g.add(new THREE.Mesh(bGeo, bronzeMat));
+    // Noble broad clockwork owl torso via sculpted LatheGeometry
+    const oPts = [
+      new THREE.Vector2(0.03, -0.56),
+      new THREE.Vector2(0.12, -0.40),
+      new THREE.Vector2(0.21, -0.14),
+      new THREE.Vector2(0.275, 0.14),
+      new THREE.Vector2(0.24, 0.36),
+      new THREE.Vector2(0.13, 0.48),
+    ];
+    const oGeo = new THREE.LatheGeometry(oPts, 8);
+    oGeo.rotateZ(-Math.PI / 2);
+    oGeo.scale(1.0, 0.98, 0.94);
+    const oBody = new THREE.Mesh(oGeo, darkBronzeMat);
+    oBody.castShadow = true;
+    g.add(oBody);
 
-    // Layered ivory chest plumage armor plates
-    for (let k = 0; k < 3; k++) {
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.24 - k * 0.03, 0.09, 0.34 - k * 0.03), ivoryMat);
-      plate.position.set(0.28 - k * 0.13, -0.14 - k * 0.03, 0);
-      plate.rotation.z = 0.28 - k * 0.12;
+    // Interlocking overlapping burnished-bronze chevron breast & belly armor plates!
+    for (let k = 0; k < 4; k++) {
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.20 - k * 0.015, 0.11, 0.34 - k * 0.03), k % 2 === 0 ? bronzeMat : antiqueGoldMat);
+      plate.position.set(0.32 - k * 0.14, -0.12 - k * 0.025, 0);
+      plate.rotation.z = 0.34 - k * 0.12;
       g.add(plate);
     }
 
-    // Large glowing solar aperture core on flank
+    // Precision solar clockwork aperture core on flank
     const rotor = new THREE.Group();
     rotor.position.set(0.02, -0.02, 0);
     for (const side of [-1, 1]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.025, 8, 20), eMat);
-      ring.position.z = side * 0.205; rotor.add(ring);
+      const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.04, 14), darkMat);
+      housing.rotation.x = Math.PI / 2; housing.position.z = side * 0.215; rotor.add(housing);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.022, 8, 20), eMat);
+      ring.position.z = side * 0.235; rotor.add(ring);
       for (let b = 0; b < 6; b++) {
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.018, 0.018), ivoryMat);
-        spoke.position.z = side * 0.21; spoke.rotation.z = (b / 6) * Math.PI; rotor.add(spoke);
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.018, 0.016), antiqueGoldMat);
+        spoke.position.z = side * 0.24; spoke.rotation.z = (b / 6) * Math.PI; rotor.add(spoke);
       }
     }
     g.add(rotor);
 
-    // Unmistakable Owl Head: round armored facial disc, twin large circular amber lens optics & ear tufts!
+    // Bold articulated mechanical golden owl talons gripping forward beneath chest!
+    addArticulatedLegs(g, darkBronzeMat, antiqueGoldMat, { y: -0.21, x: 0.02, z: 0.125, scale: 1.12 });
+
+    // Fierce Sculpted Great Horned Solar Owl Head: angular brow V-crest, twin blazing amber lenses & sharp ear blades!
     const hp = new THREE.Group();
-    hp.position.set(0.42, 0.15, 0);
-    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.205, 14, 12), bronzeMat);
-    cranium.scale.set(0.95, 1.0, 1.06); hp.add(cranium);
+    hp.position.set(0.42, 0.16, 0);
+    const cranium = new THREE.Mesh(new THREE.IcosahedronGeometry(0.215, 1), bronzeMat);
+    cranium.scale.set(0.96, 1.0, 1.08);
+    hp.add(cranium);
 
-    // Ivory facial heart-disc plate framing the front/sides
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.175, 0.06, 16), ivoryMat);
-    disc.rotation.z = Math.PI / 2; disc.position.set(0.11, 0.0, 0); hp.add(disc);
+    // Sculpted angular bronze brow plates framing fierce eyes
+    const facialDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.175, 0.065, 8), darkBronzeMat);
+    facialDisc.rotation.z = Math.PI / 2; facialDisc.position.set(0.10, 0.0, 0); hp.add(facialDisc);
 
-    // Twin iconic swept mechanical owl ear-horns!
+    // Dramatic swept-back mechanical horned-owl ear blades!
     const earShape = new THREE.Shape();
-    earShape.moveTo(0, 0); earShape.lineTo(-0.22, 0.24); earShape.lineTo(-0.04, 0.16); earShape.lineTo(0.09, 0.02); earShape.closePath();
-    const earGeo = new THREE.ExtrudeGeometry(earShape, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 1 });
-    earGeo.translate(0, 0, -0.02);
+    earShape.moveTo(0, 0); earShape.lineTo(-0.26, 0.28); earShape.lineTo(-0.06, 0.18); earShape.lineTo(0.11, 0.02); earShape.closePath();
+    const earGeo = new THREE.ExtrudeGeometry(earShape, { depth: 0.036, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.009, bevelSegments: 1 });
+    earGeo.translate(0, 0, -0.018);
     for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(earGeo, bronzeMat);
-      ear.position.set(-0.02, 0.14, side * 0.13);
-      ear.rotation.x = side * -0.22;
+      const ear = new THREE.Mesh(earGeo, antiqueGoldMat);
+      ear.position.set(-0.01, 0.14, side * 0.135);
+      ear.rotation.x = side * -0.24;
+      ear.rotation.y = side * -0.14;
       hp.add(ear);
-      // Large circular camera-lens owl optic eyes!
+
+      // Large glowing amber-gold camera-lens owl optic eyes recessed in dark ocular rings!
       const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.022, 8, 16), darkMat);
-      bezel.position.set(0.14, 0.03, side * 0.105); bezel.rotation.y = side * 0.55; hp.add(bezel);
-      const lens = new THREE.Mesh(new THREE.SphereGeometry(0.064, 10, 8), visorMat);
-      lens.position.set(0.145, 0.03, side * 0.108); hp.add(lens);
+      bezel.position.set(0.145, 0.032, side * 0.106); bezel.rotation.y = side * 0.56; hp.add(bezel);
+      const lens = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), visorMat);
+      lens.position.set(0.15, 0.032, side * 0.11); hp.add(lens);
+      // Fierce angled bronze eyelid brow bar
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.036, 0.045), antiqueGoldMat);
+      brow.position.set(0.14, 0.105, side * 0.108); brow.rotation.y = side * 0.50; brow.rotation.x = side * 0.25; hp.add(brow);
     }
 
-    // Short sharp downward-hooked owl beak
-    const owlBeak = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.20, 6), darkMat);
-    owlBeak.rotation.z = -Math.PI * 0.65; owlBeak.position.set(0.24, -0.04, 0); hp.add(owlBeak);
+    // Compact razor-hooked dark bronze owl beak
+    const owlBeak = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.20, 5), darkMat);
+    owlBeak.rotation.z = -Math.PI * 0.68; owlBeak.position.set(0.24, -0.045, 0); hp.add(owlBeak);
 
-    const bl = new THREE.Group(); bl.position.set(0.18, -0.08, 0);
-    const lb = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.035, 0.06), darkMat); lb.position.set(0.04, 0, 0); bl.add(lb);
+    const bl = new THREE.Group(); bl.position.set(0.18, -0.085, 0);
+    const lb = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.034, 0.058), darkMat); lb.position.set(0.04, 0, 0); bl.add(lb);
     hp.add(bl);
     g.add(hp);
 
-    // Wide rounded silent owl fan-tail
-    const tp = new THREE.Group(); tp.position.set(-0.52, 0.02, 0);
-    const tvGeo = makeFeatherGeo(0.54, 0.24, 0.024); tvGeo.rotateZ(Math.PI / 2);
+    // Wide sculpted bronze & gold owl fan-tail
+    const tp = new THREE.Group(); tp.position.set(-0.52, 0.01, 0);
+    const tvGeo = makeFeatherGeo(0.58, 0.23, 0.024); tvGeo.rotateZ(Math.PI / 2);
     const tfs = [];
     for (const cfg of [
-      { z: 0.0, scale: 1.0, spreadY: 0.0, mat: bronzeMat },
-      { z: 0.065, scale: 0.96, spreadY: 0.22, mat: ivoryMat },
-      { z: -0.065, scale: 0.96, spreadY: -0.22, mat: ivoryMat },
-      { z: 0.125, scale: 0.88, spreadY: 0.42, mat: featherGoldMat },
-      { z: -0.125, scale: 0.88, spreadY: -0.42, mat: featherGoldMat },
+      { z: 0.0, scale: 1.04, spreadY: 0.0, mat: bronzeMat },
+      { z: 0.065, scale: 0.98, spreadY: 0.22, mat: antiqueGoldMat },
+      { z: -0.065, scale: 0.98, spreadY: -0.22, mat: antiqueGoldMat },
+      { z: 0.125, scale: 0.90, spreadY: 0.42, mat: darkBronzeMat },
+      { z: -0.125, scale: 0.90, spreadY: -0.42, mat: darkBronzeMat },
     ]) {
       const vane = new THREE.Mesh(tvGeo, cfg.mat);
       vane.position.set(-0.02, 0, cfg.z); vane.scale.set(cfg.scale, 1.0, 1); vane.rotation.y = cfg.spreadY;
@@ -1927,97 +2239,120 @@ function createAllBirdRigs() {
     }
     g.add(tp);
 
-    const tOut = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.42, 10), new THREE.MeshStandardMaterial({ color: PALETTE.orange, emissive: PALETTE.orange, emissiveIntensity: _light ? 0.3 : 1.4, transparent: true, opacity: 0.72, roughness: 0.15 }));
-    tOut.rotation.z = Math.PI / 2; tOut.position.set(-0.70, -0.08, 0); g.add(tOut);
-    const tIn = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.26, 8), new THREE.MeshStandardMaterial({ color: PALETTE.yellow, emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.35 : 1.65, transparent: true, opacity: 0.95, roughness: 0.1 }));
-    tIn.rotation.z = Math.PI / 2; tIn.position.set(-0.64, -0.08, 0); g.add(tIn);
+    const tOut = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.42, 10), new THREE.MeshStandardMaterial({ color: PALETTE.orange, emissive: PALETTE.orange, emissiveIntensity: _light ? 0.32 : 1.45, transparent: true, opacity: 0.72, roughness: 0.14 }));
+    tOut.rotation.z = Math.PI / 2; tOut.position.set(-0.70, -0.07, 0); g.add(tOut);
+    const tIn = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.26, 8), new THREE.MeshStandardMaterial({ color: PALETTE.yellow, emissive: PALETTE.yellow, emissiveIntensity: _light ? 0.38 : 1.75, transparent: true, opacity: 0.95, roughness: 0.1 }));
+    tIn.rotation.z = Math.PI / 2; tIn.position.set(-0.64, -0.07, 0); g.add(tIn);
 
     const rigWings = makeRigWings(
       g,
-      { armor: bronzeMat, silver: ivoryMat, featherLight: featherGoldMat, frame: darkMat, energy: eMat },
-      { pinionCount: 5, featherGeo: owlFeatherGeo, spanScale: 1.08, chordScale: 1.18, shoulderPos: [0.06, 0.15, 0.22], whooshColor: PALETTE.yellow },
+      { armor: bronzeMat, silver: antiqueGoldMat, featherLight: darkBronzeMat, frame: darkMat, energy: eMat },
+      { pinionCount: 6, featherGeo: owlFeatherGeo, spanScale: 1.12, chordScale: 1.16, shoulderPos: [0.06, 0.15, 0.22], whooshColor: PALETTE.yellow, knuckleRow: true },
     );
     return { group: g, headPivot: hp, beakLower: bl, tailPivot: tp, coreRotor: rotor, visorGlowMat: visorMat, visorBaseColor: PALETTE.yellow, energyMat: eMat, thrusterOuter: tOut, thrusterInner: tIn, wings: rigWings, tailFeathers: tfs, spec: BIRD_TYPES[2] };
   };
 
   // ===========================================================================
-  // BIRD 3: PLASMA RAVEN (Stealth obsidian & crimson-magenta jet-raptor!)
+  // BIRD 3: PLASMA RAVEN (Faceted obsidian & indigo-violet stealth raptor, crimson plasma core & swept V-fins!)
   // ===========================================================================
   const buildRavenRig = () => {
     const g = new THREE.Group();
     const darkAnchor = _light ? PALETTE.foreground : PALETTE.background;
-    const stealthMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.muted, darkAnchor, _light ? 0.58 : 0.42), metalness: 0.62, roughness: 0.26 });
-    const slateMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.muted, PALETTE.magenta, _light ? 0.20 : 0.26), metalness: 0.56, roughness: 0.28 });
-    const crimsonMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.magenta, PALETTE.red, 0.45), emissive: PALETTE.magenta, emissiveIntensity: _light ? 0.06 : 0.24, metalness: 0.42, roughness: 0.24 });
-    const obsidianMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.muted, darkAnchor, _light ? 0.80 : 0.72), metalness: 0.65, roughness: 0.30 });
-    const visorMat = new THREE.MeshStandardMaterial({ color: PALETTE.red, emissive: PALETTE.red, emissiveIntensity: _light ? 0.42 : 1.6, roughness: 0.1 });
-    const eMat = new THREE.MeshStandardMaterial({ color: PALETTE.magenta, emissive: PALETTE.magenta, emissiveIntensity: _light ? 0.35 : 1.55, roughness: 0.12 });
+    const stealthMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.muted, darkAnchor, _light ? 0.62 : 0.46), metalness: 0.66, roughness: 0.24, flatShading: true });
+    const violetSlateMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.muted, PALETTE.magenta, _light ? 0.26 : 0.34), metalness: 0.60, roughness: 0.24, flatShading: true });
+    const crimsonMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.magenta, PALETTE.red, 0.42), emissive: PALETTE.magenta, emissiveIntensity: _light ? 0.08 : 0.28, metalness: 0.48, roughness: 0.22, flatShading: true });
+    const obsidianMat = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.muted, darkAnchor, _light ? 0.84 : 0.76), metalness: 0.70, roughness: 0.26, flatShading: true });
+    const visorMat = new THREE.MeshStandardMaterial({ color: PALETTE.red, emissive: PALETTE.red, emissiveIntensity: _light ? 0.55 : 1.9, roughness: 0.08 });
+    const eMat = new THREE.MeshStandardMaterial({ color: PALETTE.magenta, emissive: PALETTE.magenta, emissiveIntensity: _light ? 0.42 : 1.75, roughness: 0.10 });
 
-    // Sharp faceted stealth-fighter wedge fuselage
-    const bodyShape = new THREE.Shape();
-    bodyShape.moveTo(-0.66, 0.01); bodyShape.lineTo(-0.20, -0.18); bodyShape.lineTo(0.24, -0.18);
-    bodyShape.lineTo(0.54, 0.0); bodyShape.lineTo(0.36, 0.18); bodyShape.lineTo(-0.14, 0.22);
-    bodyShape.lineTo(-0.64, 0.09); bodyShape.closePath();
-    const bGeo = new THREE.ExtrudeGeometry(bodyShape, { depth: 0.28, bevelEnabled: true, bevelThickness: 0.045, bevelSize: 0.035, bevelSegments: 1 });
-    bGeo.translate(0, 0, -0.14);
-    g.add(new THREE.Mesh(bGeo, stealthMat));
+    // Sharp faceted stealth-raptor fuselage via 6-sided chined LatheGeometry
+    const rPts = [
+      new THREE.Vector2(0.02, -0.68),
+      new THREE.Vector2(0.09, -0.48),
+      new THREE.Vector2(0.17, -0.22),
+      new THREE.Vector2(0.235, 0.06),
+      new THREE.Vector2(0.23, 0.28),
+      new THREE.Vector2(0.16, 0.46),
+      new THREE.Vector2(0.07, 0.56),
+    ];
+    const rGeo = new THREE.LatheGeometry(rPts, 6);
+    rGeo.rotateZ(-Math.PI / 2);
+    rGeo.scale(1.0, 0.90, 0.88);
+    const rBody = new THREE.Mesh(rGeo, stealthMat);
+    rBody.castShadow = true;
+    g.add(rBody);
 
-    // Glowing stealth intake stripes along chined flank
+    // Chined dorsal stealth cowl & glowing plasma diamond chest core
+    const chineCowl = new THREE.Mesh(new THREE.OctahedronGeometry(0.19, 0), violetSlateMat);
+    chineCowl.scale.set(2.1, 0.65, 0.95);
+    chineCowl.position.set(0.02, 0.12, 0);
+    g.add(chineCowl);
+
+    const chestCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.072, 0), eMat);
+    chestCore.scale.set(0.65, 1.15, 0.85);
+    chestCore.position.set(0.42, -0.05, 0);
+    g.add(chestCore);
+
+    // Glowing stealth intake chevrons along chined flanks
     for (const side of [-1, 1]) {
-      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.036, 0.03), eMat);
-      vent.position.set(0.12, 0.04, side * 0.175); vent.rotation.z = -0.12; g.add(vent);
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.032, 0.026), eMat);
+      vent.position.set(0.12, 0.04, side * 0.185); vent.rotation.z = -0.12; g.add(vent);
     }
 
-    // Hex plasma core turbine
+    // Hex plasma turbine core
     const rotor = new THREE.Group();
     rotor.position.set(-0.02, -0.02, 0);
     for (const side of [-1, 1]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.024, 6, 6), eMat);
-      ring.position.z = side * 0.185; rotor.add(ring);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.026, 0.02), crimsonMat);
-      bar.position.z = side * 0.19; rotor.add(bar);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.022, 6, 6), eMat);
+      ring.position.z = side * 0.195; rotor.add(ring);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.024, 0.018), crimsonMat);
+      bar.position.z = side * 0.20; rotor.add(bar);
     }
     g.add(rotor);
 
-    // Fierce angular Stealth Raven Head + long straight dagger crow-beak!
+    // Articulated stealth obsidian talons
+    addArticulatedLegs(g, obsidianMat, violetSlateMat, { y: -0.19, x: -0.05, z: 0.11, scale: 0.98 });
+
+    // Fierce angular Stealth Raven Head + glowing crimson predatory optics + razor dagger beak!
     const hp = new THREE.Group();
-    hp.position.set(0.48, 0.11, 0);
+    hp.position.set(0.48, 0.13, 0);
     const hShape = new THREE.Shape();
     hShape.moveTo(-0.16, -0.08); hShape.lineTo(0.24, -0.07); hShape.lineTo(0.32, 0.03);
-    hShape.lineTo(0.10, 0.16); hShape.lineTo(-0.26, 0.14); hShape.closePath();
-    const hGeo = new THREE.ExtrudeGeometry(hShape, { depth: 0.20, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.02, bevelSegments: 1 });
-    hGeo.translate(0, 0, -0.10);
+    hShape.lineTo(0.10, 0.17); hShape.lineTo(-0.28, 0.15); hShape.closePath();
+    const hGeo = new THREE.ExtrudeGeometry(hShape, { depth: 0.19, bevelEnabled: true, bevelThickness: 0.026, bevelSize: 0.02, bevelSegments: 1 });
+    hGeo.translate(0, 0, -0.095);
     hp.add(new THREE.Mesh(hGeo, stealthMat));
 
-    // Swept dorsal stealth sensor spine
-    const dorsal = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.045), crimsonMat);
-    dorsal.position.set(-0.12, 0.16, 0); dorsal.rotation.z = -0.26; hp.add(dorsal);
+    // Swept dorsal stealth sensor fin
+    const dorsal = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.038, 0.040), crimsonMat);
+    dorsal.position.set(-0.12, 0.17, 0); dorsal.rotation.z = -0.24; hp.add(dorsal);
 
-    // Narrow glowing crimson stealth slit visor
-    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.042, 0.26), visorMat);
-    vBar.position.set(0.11, 0.02, 0); vBar.rotation.z = -0.18; hp.add(vBar);
+    // Fierce glowing crimson slanted stealth eyes on both cheeks
+    for (const side of [-1, 1]) {
+      const eyeBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.038, 0.034), visorMat);
+      eyeBar.position.set(0.13, 0.032, side * 0.124); eyeBar.rotation.z = -0.22; hp.add(eyeBar);
+    }
 
     // Long heavy straight crow/raven dagger beak
     const beakShape = new THREE.Shape();
-    beakShape.moveTo(0.22, 0.06); beakShape.lineTo(0.66, -0.03); beakShape.lineTo(0.62, -0.06); beakShape.lineTo(0.22, -0.04); beakShape.closePath();
-    const bkGeo = new THREE.ExtrudeGeometry(beakShape, { depth: 0.10, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.01, bevelSegments: 1 });
-    bkGeo.translate(0, 0, -0.05);
+    beakShape.moveTo(0.22, 0.065); beakShape.lineTo(0.68, -0.028); beakShape.lineTo(0.62, -0.062); beakShape.lineTo(0.22, -0.04); beakShape.closePath();
+    const bkGeo = new THREE.ExtrudeGeometry(beakShape, { depth: 0.095, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.01, bevelSegments: 1 });
+    bkGeo.translate(0, 0, -0.0475);
     hp.add(new THREE.Mesh(bkGeo, obsidianMat));
 
     const bl = new THREE.Group(); bl.position.set(0.22, -0.045, 0);
-    const lbGeo = new THREE.BoxGeometry(0.36, 0.036, 0.07);
-    const lbMesh = new THREE.Mesh(lbGeo, obsidianMat); lbMesh.position.set(0.18, -0.01, 0); bl.add(lbMesh);
+    const lbMesh = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.034, 0.066), obsidianMat); lbMesh.position.set(0.18, -0.01, 0); bl.add(lbMesh);
     hp.add(bl);
     g.add(hp);
 
     // Twin angled stealth V-tail jet stabilizer fins!
-    const tp = new THREE.Group(); tp.position.set(-0.58, 0.04, 0);
-    const finGeo = makeFeatherGeo(0.64, 0.22, 0.026); finGeo.rotateZ(Math.PI / 2);
+    const tp = new THREE.Group(); tp.position.set(-0.58, 0.03, 0);
+    const finGeo = makeFeatherGeo(0.68, 0.21, 0.024); finGeo.rotateZ(Math.PI / 2);
     const tfs = [];
     for (const cfg of [
-      { z: 0.11, scale: 1.08, spreadY: 0.36, tiltX: 0.55, mat: stealthMat },
-      { z: -0.11, scale: 1.08, spreadY: -0.36, tiltX: -0.55, mat: stealthMat },
-      { z: 0.0, scale: 0.84, spreadY: 0.0, tiltX: 0, mat: crimsonMat },
+      { z: 0.11, scale: 1.12, spreadY: 0.36, tiltX: 0.55, mat: stealthMat },
+      { z: -0.11, scale: 1.12, spreadY: -0.36, tiltX: -0.55, mat: stealthMat },
+      { z: 0.0, scale: 0.86, spreadY: 0.0, tiltX: 0, mat: crimsonMat },
     ]) {
       const vane = new THREE.Mesh(finGeo, cfg.mat);
       vane.position.set(-0.02, 0.02, cfg.z); vane.scale.set(cfg.scale, 0.9, 1);
@@ -2027,15 +2362,15 @@ function createAllBirdRigs() {
     g.add(tp);
 
     // Blazing twin-tone magenta/crimson plasma afterburner!
-    const tOut = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.54, 8), new THREE.MeshStandardMaterial({ color: PALETTE.magenta, emissive: PALETTE.magenta, emissiveIntensity: _light ? 0.35 : 1.65, transparent: true, opacity: 0.82, roughness: 0.12 }));
-    tOut.rotation.z = Math.PI / 2; tOut.position.set(-0.80, -0.06, 0); g.add(tOut);
-    const tIn = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.34, 8), new THREE.MeshStandardMaterial({ color: PALETTE.red, emissive: PALETTE.red, emissiveIntensity: _light ? 0.4 : 1.85, transparent: true, opacity: 0.95, roughness: 0.1 }));
-    tIn.rotation.z = Math.PI / 2; tIn.position.set(-0.72, -0.06, 0); g.add(tIn);
+    const tOut = new THREE.Mesh(new THREE.ConeGeometry(0.125, 0.56, 8), new THREE.MeshStandardMaterial({ color: PALETTE.magenta, emissive: PALETTE.magenta, emissiveIntensity: _light ? 0.38 : 1.75, transparent: true, opacity: 0.84, roughness: 0.10 }));
+    tOut.rotation.z = Math.PI / 2; tOut.position.set(-0.82, -0.05, 0); g.add(tOut);
+    const tIn = new THREE.Mesh(new THREE.ConeGeometry(0.062, 0.34, 8), new THREE.MeshStandardMaterial({ color: PALETTE.red, emissive: PALETTE.red, emissiveIntensity: _light ? 0.42 : 1.95, transparent: true, opacity: 0.95, roughness: 0.08 }));
+    tIn.rotation.z = Math.PI / 2; tIn.position.set(-0.74, -0.05, 0); g.add(tIn);
 
     const rigWings = makeRigWings(
       g,
-      { armor: stealthMat, silver: slateMat, featherLight: crimsonMat, frame: obsidianMat, energy: eMat },
-      { pinionCount: 5, featherGeo: priFeatherGeo, spanScale: 1.04, chordScale: 0.95, shoulderPos: [0.08, 0.14, 0.21], whooshColor: PALETTE.magenta },
+      { armor: stealthMat, silver: violetSlateMat, featherLight: crimsonMat, frame: obsidianMat, energy: eMat },
+      { pinionCount: 6, featherGeo: priFeatherGeo, spanScale: 1.08, chordScale: 0.96, shoulderPos: [0.08, 0.14, 0.20], whooshColor: PALETTE.magenta },
     );
     return { group: g, headPivot: hp, beakLower: bl, tailPivot: tp, coreRotor: rotor, visorGlowMat: visorMat, visorBaseColor: PALETTE.red, energyMat: eMat, thrusterOuter: tOut, thrusterInner: tIn, wings: rigWings, tailFeathers: tfs, spec: BIRD_TYPES[3] };
   };
@@ -2360,6 +2695,137 @@ function buildParticles() {
     mesh.visible = false;
     scene.add(mesh);
     particles.push({ mesh, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, spin: 0 });
+  }
+
+  // Comedic mechanical crash debris pool: spinning 3D gears, hex nuts & bolts bursting out on DIED!
+  const smallGearGeo = makeGearGeo(0.24, 8, 0.08);
+  const nutGeo = new THREE.TorusGeometry(0.12, 0.048, 6, 6);
+  const boltDebrisGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.24, 6);
+  const debrisSteel = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.foreground, '#ffffff', _light ? 0.25 : 0.35), metalness: 0.72, roughness: 0.24, flatShading: true });
+  const debrisBrass = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.yellow, PALETTE.orange, 0.38), metalness: 0.68, roughness: 0.24, flatShading: true });
+  const debrisDark = new THREE.MeshStandardMaterial({ color: mixColor(PALETTE.muted, _light ? PALETTE.foreground : PALETTE.background, 0.45), metalness: 0.65, roughness: 0.30, flatShading: true });
+  crashDebris = [];
+  for (let i = 0; i < 18; i++) {
+    const gPick = i % 3 === 0 ? smallGearGeo : (i % 3 === 1 ? nutGeo : boltDebrisGeo);
+    const mPick = i % 3 === 0 ? debrisSteel : (i % 3 === 1 ? debrisBrass : debrisDark);
+    const mesh = new THREE.Mesh(gPick, mPick);
+    mesh.visible = false;
+    scene.add(mesh);
+    crashDebris.push({ mesh, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0, life: 0, maxLife: 1.4 });
+  }
+
+  // Dual glowing aerodynamic slipstream ribbons streaming smoothly behind the bird!
+  birdTrails = [];
+  const SEGS = 22;
+  const trailConfigs = [
+    { offY: 0.26, offZ: 0.16, baseW: 0.14, phase: 0.0, altColor: true },
+    { offY: -0.14, offZ: -0.14, baseW: 0.11, phase: 2.3, altColor: false },
+  ];
+  for (const tc of trailConfigs) {
+    const pos = new Float32Array(SEGS * 2 * 3);
+    const idx = [];
+    for (let i = 0; i < SEGS - 1; i++) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      idx.push(a, b, c, b, d, c);
+    }
+    const tGeo = new THREE.BufferGeometry();
+    tGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    tGeo.setIndex(idx);
+    const tMat = new THREE.MeshBasicMaterial({
+      color: PALETTE.cyan,
+      transparent: true,
+      opacity: 0.0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: _light ? THREE.NormalBlending : THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.Mesh(tGeo, tMat);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    scene.add(mesh);
+    const pts = [];
+    for (let i = 0; i < SEGS; i++) pts.push({ x: BIRD_X - i * 0.18, y: birdY + tc.offY });
+    birdTrails.push({ mesh, mat: tMat, pts, segs: SEGS, ...tc });
+  }
+}
+
+function resetBirdSlipstream() {
+  for (const tr of birdTrails) {
+    for (let i = 0; i < tr.segs; i++) {
+      tr.pts[i].x = BIRD_X - 0.35 - i * 0.08;
+      tr.pts[i].y = birdY + tr.offY;
+    }
+    tr.mesh.visible = false;
+    tr.mat.opacity = 0;
+  }
+}
+
+function updateBirdSlipstream(dt, t) {
+  if (!birdTrails.length) return;
+  const active = state === 'playing';
+  const birdTrailColors = [
+    [PALETTE.cyan, PALETTE.accent],
+    [PALETTE.cyan, PALETTE.green],
+    [PALETTE.yellow, PALETTE.orange],
+    [PALETTE.magenta, PALETTE.cyan],
+  ];
+  const pair = birdTrailColors[birdIdx] || birdTrailColors[0];
+  const nightBoost = curWeatherIdx === 3 ? 0.42 : 0.0;
+  const windBoost = wind.visStr * 0.25;
+  const glideBoost = isGliding ? 0.38 : 0.0;
+  const flapBoost = flapPhase < 0.45 ? 0.26 * Math.sin((flapPhase / 0.45) * Math.PI) : 0.0;
+  const intensity = active ? Math.min(1.0, 0.24 + nightBoost + windBoost + glideBoost + flapBoost) : 0;
+  const scrollSpd = Math.max(5.5, speed * 0.92);
+
+  for (const tr of birdTrails) {
+    tr.mat.color.set(tr.altColor ? pair[0] : pair[1]);
+    const targetOp = active ? intensity * (_light ? 0.34 : 0.56) : 0;
+    tr.mat.opacity = THREE.MathUtils.damp(tr.mat.opacity, targetOp, 10, dt);
+    tr.mesh.visible = tr.mat.opacity > 0.015;
+    if (!tr.mesh.visible) continue;
+
+    // Shift trail points backward at world scroll speed + subtle aerodynamic sine wave
+    for (let i = tr.segs - 1; i > 0; i--) {
+      tr.pts[i].x = tr.pts[i - 1].x - scrollSpd * dt * 0.85;
+      tr.pts[i].y = THREE.MathUtils.lerp(tr.pts[i].y, tr.pts[i - 1].y, Math.min(1, dt * 36));
+    }
+    const wave = Math.sin(t * 14 + tr.phase) * (0.04 + intensity * 0.06);
+    tr.pts[0].x = BIRD_X - 0.38;
+    tr.pts[0].y = birdY + tr.offY * (isGliding ? 1.15 : 0.85) + wave;
+
+    const arr = tr.mesh.geometry.attributes.position.array;
+    const widthMul = 0.72 + intensity * 0.95;
+    for (let i = 0; i < tr.segs; i++) {
+      const frac = i / (tr.segs - 1);
+      const env = Math.sin(Math.pow(1 - frac, 0.75) * Math.PI) * tr.baseW * widthMul;
+      const sway = Math.sin(t * 9 - frac * 5.2 + tr.phase) * frac * (0.16 + nightBoost * 0.24 + windBoost * 0.25);
+      const px = tr.pts[i].x;
+      const py = tr.pts[i].y + sway;
+      const idx = i * 6;
+      arr[idx] = px; arr[idx + 1] = py + env; arr[idx + 2] = tr.offZ;
+      arr[idx + 3] = px; arr[idx + 4] = py - env; arr[idx + 5] = tr.offZ;
+    }
+    tr.mesh.geometry.attributes.position.needsUpdate = true;
+  }
+}
+
+function spawnCrashDebris(x, y) {
+  for (let i = 0; i < crashDebris.length; i++) {
+    const d = crashDebris[i];
+    const ang = (i / crashDebris.length) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+    const spd = 3.2 + Math.random() * 6.8;
+    d.mesh.position.set(x + (Math.random() - 0.5) * 0.3, y + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.8);
+    d.mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+    d.mesh.scale.setScalar(0.75 + Math.random() * 0.55);
+    d.mesh.visible = true;
+    d.vx = Math.cos(ang) * spd - 0.8;
+    d.vy = Math.sin(ang) * spd + 3.2;
+    d.vz = (Math.random() - 0.5) * 3.8;
+    d.rx = (Math.random() - 0.5) * 14;
+    d.ry = (Math.random() - 0.5) * 14;
+    d.rz = (Math.random() - 0.5) * 14;
+    d.maxLife = 1.15 + Math.random() * 0.55;
+    d.life = d.maxLife;
   }
 }
 
@@ -5042,6 +5508,8 @@ function reset() {
   for (const pipe of pipes) scene.remove(pipe.group);
   pipes = [];
   for (const p of particles) { p.life = 0; p.mesh.visible = false; }
+  for (const d of crashDebris) { d.life = 0; d.mesh.visible = false; }
+  resetBirdSlipstream();
 
   birdY = 0.9;
   birdVy = FLAP_VY * 0.8;
@@ -5144,7 +5612,8 @@ function crash(reason) {
   birdVy = Math.min(birdVy, -2.5);
   visorGlowMat.color.set(PALETTE.red);
   visorGlowMat.emissive.set(PALETTE.red);
-  emitParticles(BIRD_X, birdY, 26, 'crash');
+  emitParticles(BIRD_X, birdY, 28, 'crash');
+  spawnCrashDebris(BIRD_X, birdY);
   sfxCrash();
   if ($('died-reason')) $('died-reason').textContent = reason;
   show('died');
@@ -5430,9 +5899,10 @@ function draw(dt) {
     if (dyingTimer <= 0) finishDeath();
   }
 
-  // Update sparks/puffs in all non-paused states so crash sparks keep showering
+  // Update sparks/puffs, flying crash gears & glowing slipstream trails in all non-paused states
   if (state !== 'paused') {
     updateMetalJungle(dt, t);
+    updateBirdSlipstream(dt, t);
 
     for (const p of particles) {
       if (p.life <= 0) continue;
@@ -5449,6 +5919,29 @@ function draw(dt) {
       p.mesh.rotation.y += p.spin * 0.8 * dt;
       const s = Math.max(0.05, p.life / p.maxLife);
       p.mesh.scale.setScalar(s);
+    }
+
+    for (const d of crashDebris) {
+      if (d.life <= 0) continue;
+      d.life -= dt;
+      if (d.life <= 0) {
+        d.mesh.visible = false;
+        continue;
+      }
+      d.vy -= 13.5 * dt;
+      d.mesh.position.x += d.vx * dt;
+      d.mesh.position.y += d.vy * dt;
+      d.mesh.position.z += d.vz * dt;
+      if (d.mesh.position.y < FLOOR_Y + 0.14) {
+        d.mesh.position.y = FLOOR_Y + 0.14;
+        d.vy = Math.abs(d.vy) * 0.42;
+        d.vx *= 0.72;
+      }
+      d.mesh.rotation.x += d.rx * dt;
+      d.mesh.rotation.y += d.ry * dt;
+      d.mesh.rotation.z += d.rz * dt;
+      const fade = Math.min(1, d.life / 0.35);
+      d.mesh.scale.setScalar(Math.max(0.05, fade));
     }
   }
 
