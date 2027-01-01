@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Bold rounded tile -->
+  <rect x="0" y="0" width="256" height="256" rx="56" fill="#1e2942"/>
+
+  <!-- Sleek geometric cyber-falcon silhouette with splayed robotic wing & fan tail -->
+  <path d="
+    M 40 166
+    L 84 148
+    L 54 96
+    L 80 106
+    L 74 56
+    L 106 96
+    L 118 46
+    L 146 112
+    L 178 108
+    L 204 128
+    L 184 156
+    L 132 174
+    L 74 176
+    L 52 192
+    Z
+  " fill="#64d2ff"/>
+
+  <!-- Sharp hooked cyber-beak -->
+  <path d="M 196 122 L 232 138 L 194 146 Z" fill="#ffb84d"/>
+
+  <!-- Slanted glowing optic visor -->
+  <polygon points="164,122 190,126 184,136 160,132" fill="#ffb84d"/>
+
+  <!-- Mechanical turbine core ring cutout -->
+  <circle cx="136" cy="146" r="14" fill="#1e2942"/>
+  <circle cx="136" cy="146" r="6" fill="#ffb84d"/>
+</svg>
