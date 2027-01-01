@@ -28,6 +28,7 @@ Or open **Install > Gaming > Game Vibes** from the Omarchy menu and paste the re
 - **Top-5 Pilot Leaderboard & Light/Dark Toggle:** Persistent local leaderboard with pilot name entry, `DIED` crash beat, and a title-screen light/dark mode toggle (while automatically matching your Omarchy desktop theme by default).
 
 ![FlappyBot Neon Monsoon Gameplay](screenshots/gameplay.png)
+![FlappyBot Daylight Light Mode](screenshots/light-mode.png)
 
 ## Controls
 
@@ -41,7 +42,7 @@ Or open **Install > Gaming > Game Vibes** from the Omarchy menu and paste the re
 | `T` | Next music track |
 | `L` | Toggle light / dark mode (title screen) |
 | `M` | Mute / unmute audio |
-| `Esc` / `P` | Pause / resume (`Q` while paused returns to Game Vibes) |
+| `Esc` / `P` | Pause / resume (`Esc` or `Q` returns to Game Vibes from title, pause, or game over) |
 | `?` | Show controls |
 
 ## Architecture
